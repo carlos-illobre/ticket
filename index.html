@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- La página solo puede conectarse con la API de Gemini: protege la API key. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src https://generativelanguage.googleapis.com; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light dark">
+  <title>Lector de tickets</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🧾%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Lector de tickets</h1>
+      <p>Sacale una foto a un ticket de supermercado y mirá todo su contenido en una grilla.</p>
+    </header>
+
+    <details id="key-panel" class="card">
+      <summary>API key de Gemini <span id="key-status"></span></summary>
+      <form id="key-form">
+        <label for="key-input">Pegá tu API key</label>
+        <div class="row">
+          <input id="key-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <button type="submit" class="primary">Guardar</button>
+          <button type="button" id="key-delete">Borrar</button>
+        </div>
+        <p class="hint">Se consigue gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Queda guardada solo en este navegador y se envía únicamente a Google.</p>
+      </form>
+    </details>
+
+    <section class="card" aria-label="Fotos del ticket">
+      <div class="row">
+        <label class="button primary">Sacar foto<input id="camera" type="file" accept="image/*" capture="environment"></label>
+        <label class="button">Elegir imagen<input id="gallery" type="file" accept="image/*" multiple></label>
+      </div>
+      <p class="hint">Si el ticket es largo, sacá varias fotos de arriba hacia abajo: se leen como un solo ticket.</p>
+      <ul id="photos"></ul>
+      <button id="read" type="button" class="primary wide" hidden>Leer ticket</button>
+      <p id="status" role="status"></p>
+      <p id="error" role="alert"></p>
+    </section>
+
+    <section id="result" aria-label="Contenido del ticket" hidden></section>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
