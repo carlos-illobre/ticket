@@ -12,7 +12,7 @@ import { normalize } from './stats.js';
 
 const TAB = 'Gastos';
 const MONTH = 'Mes';
-const CONFIG = { title: 'Servicios', headers: ['Columna', 'Pago', 'Suma al total', 'Vence el día', 'Cierra el día', 'Reintegro %', 'Tope', 'Reintegro con', 'Acepta tarjeta'] };
+const CONFIG = { title: 'Servicios', headers: ['Columna', 'Pago', 'Suma al total', 'Vence el día', 'Cierra el día', 'Reintegro %', 'Tope', 'Reintegro con', 'Acepta tarjeta', 'Grupo'] };
 // «Correo» la llena apps-script/facturas.gs, en este orden; la app escribe solo el estado.
 const MAIL = { title: 'Correo', headers: ['ID', 'Fecha', 'De', 'Asunto', 'Texto', 'Estado'] };
 const ACCOUNTS = { title: 'Cuentas', headers: ['Empresa', 'Cuenta', 'Detalle', 'Columna'] };
@@ -127,7 +127,7 @@ const dayOf = (value) => (value >= 1 && value <= 31 ? Math.floor(value) : null);
 
 function parseConfig(table) {
   checkTitles(CONFIG, table);
-  data.config = new Map(table.slice(1).filter(([header]) => header).map(([header, pay, adds, day, close, percent, cap, via, viaCard]) => [String(header), {
+  data.config = new Map(table.slice(1).filter(([header]) => header).map(([header, pay, adds, day, close, percent, cap, via, viaCard, group]) => [String(header), {
     pay: Object.keys(PAY).find((key) => normalize(PAY[key]) === normalize(String(pay ?? ''))) ?? 'manual',
     adds: normalize(String(adds ?? '')) !== 'no',
     day: dayOf(day),
@@ -136,6 +136,7 @@ function parseConfig(table) {
     cap: cap > 0 ? Number(cap) : null,
     via: String(via ?? ''),
     viaCard: normalize(String(viaCard ?? '')) === 'si',
+    group: String(group ?? '').trim(),
   }]));
 }
 
@@ -197,9 +198,9 @@ const numberCell = (value) => (value ? { userEnteredValue: { numberValue: value 
 const writeConfig = (config) => ({ updateCells: {
   range: { sheetId: file.configId, startRowIndex: 1, startColumnIndex: 0, endColumnIndex: CONFIG.headers.length },
   fields: 'userEnteredValue',
-  rows: [...config].map(([header, { pay, adds, day, close, percent, cap, via, viaCard }]) => ({ values: [
+  rows: [...config].map(([header, { pay, adds, day, close, percent, cap, via, viaCard, group }]) => ({ values: [
     textCell(header), textCell(PAY[pay]), textCell(adds ? 'Sí' : 'No'), numberCell(day), numberCell(close),
-    numberCell(percent), numberCell(cap), textCell(via ?? ''), textCell(viaCard ? 'Sí' : ''),
+    numberCell(percent), numberCell(cap), textCell(via ?? ''), textCell(viaCard ? 'Sí' : ''), textCell(group ?? ''),
   ] })),
 } });
 

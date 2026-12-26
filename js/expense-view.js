@@ -1,7 +1,7 @@
 // La grilla de gastos del mes y los formularios para cargarla.
 import { $, button, el, empty, icon, isEmpty, money, monthName, notice, percent, shortDate, toast, whole } from './dom.js';
 import {
-  ACCOUNT, addsIn, advise, breakdown, cardsOf, discountOf, dormant, dueDate, dueSoon, grid, grossOf, isReserved, methodOf, parseAmount, parseTable, PAY, previousAmount, refundOf, SEPARATOR, services, settings, SUPERMARKET, toPay, totalOf, YIELD,
+  ACCOUNT, addsIn, advise, breakdown, cardsOf, discountOf, dormant, dueDate, dueSoon, grid, grossOf, groupsOf, isReserved, methodOf, parseAmount, parseTable, PAY, previousAmount, refundOf, SEPARATOR, services, settings, SUPERMARKET, toPay, totalOf, YIELD,
 } from './expense-math.js';
 import * as expenses from './expenses.js';
 import { likelyColumns, missingMail, NOWHERE, planMail } from './mail.js';
@@ -234,12 +234,13 @@ export function renderExpenses(container, data, supermarket, context) {
   }
 
   const quiet = dormant(data, today());
-  const groups = services(data.headers).filter(({ service }) => showQuiet || !quiet.has(service));
+  const groups = groupsOf(data).filter(({ service }) => showQuiet || !quiet.has(service));
   const rows = grid(data, supermarket, today());
   const table = el('table', undefined, 'table expenses');
   const top = table.createTHead().insertRow();
-  const titled = (text, header) => {
-    const { pay, adds, via } = settings(data, header);
+  const titled = (text, headers) => {
+    const rules = headers.map((header) => settings(data, header));
+    const { via } = rules[0];
     const short = SHORT[text.toLowerCase()];
     const logo = logoOf(text, via);
     const node = th(logo ? undefined : short ?? text, { scope: 'col' }, 'r start');
@@ -251,12 +252,12 @@ export function renderExpenses(container, data, supermarket, context) {
       node.append(image);
     }
     const marks = el('span', undefined, 'marks');
-    marks.append(...[payIcon(pay), !adds && el('span', 'no suma', 'quieter')].filter(Boolean));
+    marks.append(...[...[...new Set(rules.map(({ pay }) => pay))].map(payIcon), !rules.some(({ adds }) => adds) && el('span', 'no suma', 'quieter')].filter(Boolean));
     if (marks.childNodes.length) node.append(marks);
     return node;
   };
   top.append(th('Mes', { scope: 'col' }, 'month'), th('Total', { scope: 'col' }, 'r'),
-    ...groups.map(({ service, columns }) => titled(columns.length > 1 ? service : columns[0].header, columns[0].header)), titled(SUPERMARKET, SUPERMARKET));
+    ...groups.map(({ service, columns }) => titled(columns.length > 1 ? service : columns[0].header, columns.map(({ header }) => header))), titled(SUPERMARKET, [SUPERMARKET]));
 
   const soon = new Map(dueSoon(data, todayDate()).map((item) => [`${item.month}|${item.header}`, item.days]));
   const body = table.createTBody();
@@ -410,8 +411,8 @@ function monthCards(data, supermarket, { edit, redraw, openSummary }) {
     const difference = value / previous - 1;
     return Math.abs(difference) < 0.0005 ? 'igual' : percent.format(difference);
   };
-  for (const { service, columns } of services(data.headers)) {
-    const { pay } = settings(data, columns[0].header);
+  for (const { service, columns } of groupsOf(data)) {
+    const pays = [...new Set(columns.map(({ header }) => settings(data, header).pay))];
     const adds = columns.some(({ header }) => addsIn(data, month, header));
     const methods = [...new Set(columns.map(({ header }) => methodOf(data, month, header)).filter((method) => method && method !== ACCOUNT))];
     const divided = columns.length > 1;
@@ -421,7 +422,7 @@ function monthCards(data, supermarket, { edit, redraw, openSummary }) {
       const days = soon.get(`${month}|${header}`);
       return days !== undefined && el('span', `${divided ? `${part}: ` : ''}${dueText(days)}`, `pill sm ${days < 0 ? 'error' : 'urgent'}`);
     });
-    add(divided ? service : columns[0].header, [payPill(pay), methods.length > 0 && `con ${methods.join(' y ')}`, !adds && 'no suma', ...dues], sum.value, changeText(sum), () => edit(month, columns[0].header));
+    add(divided ? service : columns[0].header, [...pays.map(payPill), methods.length > 0 && `con ${methods.join(' y ')}`, !adds && 'no suma', ...dues], sum.value, changeText(sum), () => edit(month, columns[0].header));
     if (!divided || sum.value === null) continue;
     const parts = el('span', undefined, 'parts');
     for (const { header, part } of columns) {
@@ -892,6 +893,10 @@ function openService(existing, context) {
   const refund = fold('Reintegro habitual', chosen.percent ? `${chosen.percent}% con ${chosen.via || 'su app'}` : '', Boolean(chosen.percent),
     el('span', 'Se descuenta solo de cada factura. Si un mes no te lo dan, lo sacás desde ese mes.', 'quiet'),
     percentField.row, capField.row, viaField.row, viaCardLabel);
+  const groupField = small('Nombre de la columna', chosen.group, { mode: 'text', placeholder: 'Ej.: Internet' });
+  groupField.input.maxLength = 40;
+  const groupFold = fold('Juntar con otro servicio', chosen.group, Boolean(chosen.group),
+    el('span', 'Los servicios que tengan el mismo nombre acá se ven juntos en una sola columna, con su total.', 'quiet'), groupField.row);
   const closeField = small('Cierra el día', chosen.close, { mode: 'numeric', placeholder: 'día' });
   const cardFold = fold('Es una tarjeta de crédito', chosen.close ? `Cierra el ${chosen.close}` : '', Boolean(chosen.close),
     el('span', 'Con el cierre y el vencimiento, la app te dice con qué tarjeta te conviene pagar cada servicio.', 'quiet'), closeField.row);
@@ -972,7 +977,7 @@ function openService(existing, context) {
       else if (Number.isNaN(cap) || (cap !== null && cap <= 0)) fail('No entiendo el tope del reintegro.');
       else if (close !== null && !(Number.isInteger(close) && close >= 1 && close <= 31)) fail('El día de cierre va del 1 al 31.');
       else if (close !== null && !list[0].day) fail('Falta el día en que vence la tarjeta.');
-      else store(list, { pay, adds: adds.checked, percent, cap, close, via: clean(viaField.input.value), viaCard: viaCard.checked });
+      else store(list, { pay, adds: adds.checked, percent, cap, close, via: clean(viaField.input.value), viaCard: viaCard.checked, group: clean(groupField.input.value) });
     }
   };
 
@@ -987,7 +992,7 @@ function openService(existing, context) {
     }
     store([]);
   });
-  show(existing ? existing.service : 'Nuevo servicio', [field('Nombre', name), payment, group, refund, cardFold, warning], remove, el('span', undefined, 'spacer'), save);
+  show(existing ? existing.service : 'Nuevo servicio', [field('Nombre', name), payment, group, refund, groupFold, cardFold, warning], remove, el('span', undefined, 'spacer'), save);
   if (!existing) name.focus();
 }
 

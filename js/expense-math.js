@@ -24,6 +24,22 @@ export function services(headers) {
   return [...groups.values()];
 }
 
+/**
+ * Lo mismo, pero juntando los servicios que comparten grupo (dos proveedores de
+ * internet, por ejemplo): así se muestran, aunque cada uno conserva lo suyo.
+ */
+export function groupsOf(data) {
+  const groups = new Map();
+  for (const { service, columns } of services(data.headers)) {
+    const { group } = settings(data, columns[0].header);
+    const name = group || service;
+    const key = normalize(name) || name;
+    if (!groups.has(key)) groups.set(key, { service: name, columns: [] });
+    groups.get(key).columns.push(...(group ? columns.map(({ header, part }) => ({ header, part: part ? `${service} ${part}` : service })) : columns));
+  }
+  return [...groups.values()];
+}
+
 /** «$1,234.50», «1.234,50» o «1234.5» → 1234.5. null si está vacío, NaN si no se entiende. */
 export function parseAmount(value) {
   if (typeof value === 'number') return value;
@@ -109,7 +125,7 @@ export const PAY = {
 const DEFAULTS = {
   pay: 'manual', adds: true, day: null,
   close: null, // si es una tarjeta de crédito, el día que cierra
-  percent: null, cap: null, via: '', viaCard: false, // el reintegro habitual: cuánto, hasta cuánto y con qué se paga
+  percent: null, cap: null, via: '', viaCard: false, group: '', // el reintegro habitual: cuánto, hasta cuánto y con qué se paga
 };
 export const settings = (data, header) => ({ ...DEFAULTS, adds: header !== SUPERMARKET, ...data.config?.get(header) });
 
@@ -181,7 +197,7 @@ export function grid(data, supermarket, today) {
   const { headers, rows } = data;
   const byMonth = new Map(rows.map((row) => [row.month, row.values]));
   const months = [...new Set([...byMonth.keys(), ...supermarket.keys(), today])].sort();
-  const divided = services(headers).filter(({ columns }) => columns.length > 1);
+  const divided = groupsOf(data).filter(({ columns }) => columns.length > 1);
   const lastSum = {};
   const last = {}; // el último importe de cada columna: hay servicios que no vienen todos los meses
   const totals = new Map();
@@ -303,7 +319,7 @@ const QUIET = 3; // meses sin importes para considerar que un servicio ya no se 
 export function dormant(data, today) {
   const since = shiftMonth(today, 1 - QUIET);
   const months = (columns, test) => data.rows.some(({ month, values }) => test(month) && columns.some(({ header }) => values[header] !== undefined));
-  return new Set(services(data.headers).filter(({ columns }) => (
+  return new Set(groupsOf(data).filter(({ columns }) => (
     months(columns, () => true) && !months(columns, (month) => month >= since))).map(({ service }) => service));
 }
 

@@ -126,3 +126,14 @@ test('explica de dónde sale el total de un mes', () => {
   assert.deepEqual(apart.filter(({ service }) => service !== 'Supermercado').map(({ service, method }) => [service, method]), [['Gas', ''], ['Agua', 'Visa']]);
   assert.equal(added.reduce((sum, { value }) => sum + value, 0), math.totalOf(data, '2027-01', values, 7));
 });
+
+test('junta en una columna los servicios del mismo grupo', () => {
+  const data = { headers: ['Fibra', 'Luz · 1', 'Luz · 2', 'Cable'], rows: [{ month: '2027-01', values: { Fibra: 10, Cable: 5 } }],
+    config: new Map([['Fibra', { group: 'Internet', pay: 'auto', adds: false }], ['Cable', { group: 'internet' }]]) };
+  assert.deepEqual(math.groupsOf(data), [
+    { service: 'Internet', columns: [{ header: 'Fibra', part: 'Fibra' }, { header: 'Cable', part: 'Cable' }] },
+    { service: 'Luz', columns: [{ header: 'Luz · 1', part: '1' }, { header: 'Luz · 2', part: '2' }] }]);
+  const [january] = math.grid(data, new Map(), '2027-01');
+  assert.equal(january.sums.Internet.value, 15);
+  assert.equal(january.total, 5); // cada uno conserva si suma o no
+});
