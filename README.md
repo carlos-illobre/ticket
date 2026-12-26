@@ -15,10 +15,10 @@ App web que lee la foto de un ticket de supermercado con Gemini, lo guarda en un
 
 - Es HTML, CSS y JavaScript estático: sin servidor, dependencias ni compilación.
 - El navegador llama directamente a la API con el modelo `gemini-3.5-flash-lite` (constante `MODEL` en `js/gemini.js`).
-- La API key se guarda en el `localStorage` del navegador, una por cuenta. No la escribas nunca en el código: el repositorio es público.
+- La API key se guarda en la planilla «Ajustes» del Drive de la cuenta, en la misma carpeta que las demás; el navegador la tiene solo en memoria. Quien pueda ver esa planilla o la carpeta ve la key: para compartir los gastos, compartí solo «Gastos». No la escribas nunca en el código: el repositorio es público.
 - En la capa gratuita, Google puede usar las imágenes y las respuestas para mejorar sus productos.
 - El estilo sale de `kit/` (letras, colores, modo oscuro y componentes, copiado de la skill pancake-mockup); lo propio de la app está en `styles.css`.
-- Los tickets se guardan en la planilla «Tickets», dentro de la carpeta «Lector de tickets» del Drive de la cuenta con la que se entra. La carpeta y la planilla se pueden renombrar o mover. Tiene dos hojas, **Tickets** y **Artículos**. Se puede editar a mano, sumar columnas y reordenarlas, pero no cambiar los títulos de las que trae.
+- Los tickets se guardan en la planilla «Tickets», dentro de la carpeta «Lector de tickets» del Drive de la cuenta con la que se entra. La carpeta se puede renombrar o mover; las planillas, renombrar (si se mueven, la app las vuelve a poner en la carpeta). Tiene dos hojas, **Tickets** y **Artículos**. Se puede editar a mano, sumar columnas y reordenarlas, pero no cambiar los títulos de las que trae.
 - Los gastos del mes van en otra planilla, «Gastos», en la misma carpeta: una fila por mes y una columna por importe. Un servicio con varios importes usa una columna para cada uno, titulada `Metrogas · Depto 1`. Las columnas se pueden reordenar en la planilla. «Supermercado» y «Total» los calcula la app. Las hojas `Servicios` (cómo se paga cada columna, si suma, qué día vence, su reintegro habitual y, si es una tarjeta, qué día cierra) y `Pagos` (vencimientos, pagos, descuentos y con qué se pagó cada mes; en la grilla va el importe ya descontado) tienen que conservar el orden de sus columnas.
 - El permiso que se pide (`drive.file`) alcanza solo a los archivos que creó la app, no al resto del Drive.
 - Las fotos no se guardan: se descartan al guardar el ticket.

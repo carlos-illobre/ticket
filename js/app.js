@@ -6,6 +6,7 @@ import { readTicket, validDate } from './gemini.js';
 import * as google from './google.js';
 import { startSample, stopSample } from './login.js';
 import { knownNames, monthly } from './stats.js';
+import * as settings from './settings.js';
 import * as store from './store.js';
 import { renderProduct, renderSummary, selectMonth } from './summary-view.js';
 import { mismatch, ticketCards } from './ticket-view.js';
@@ -21,36 +22,71 @@ let scan = null; // el ticket recién leído: { ticket, id, notice }
 
 /* ---------- API key ---------- */
 
-// Cada cuenta tiene su API key en este navegador. Si se bloquea localStorage,
-// vive solo mientras la página esté abierta.
+// Está en la planilla «Ajustes» del Drive de la cuenta, así sirve en todos sus
+// dispositivos. Acá vive solo en memoria, mientras la página está abierta.
 let apiKey = '';
-const keyName = () => `${KEY_STORAGE}:${google.email()}`;
+let keyLoad;       // la búsqueda en curso o terminada
+let keyKnown = false; // ya se sabe si hay o no
 
+/** Trae la API key una sola vez. */
 function loadKey() {
-  apiKey = '';
-  try {
-    const old = localStorage.getItem(KEY_STORAGE); // de cuando no había cuentas: queda para la primera que entre
-    if (old && !localStorage.getItem(keyName())) localStorage.setItem(keyName(), old);
-    localStorage.removeItem(KEY_STORAGE);
-    apiKey = localStorage.getItem(keyName()) || '';
-  } catch { /* sin almacenamiento */ }
-  showKey();
+  if (!google.signedIn()) return Promise.resolve();
+  const mine = keyLoad ??= (async () => {
+    let key = await settings.loadKey();
+    if (keyLoad !== mine) return; // se salió, o se guardó otra mientras tanto
+    const local = localKey();
+    if (!key && local) {
+      await settings.saveKey(local);
+      if (keyLoad !== mine) return;
+      key = local;
+    }
+    forgetLocalKey();
+    apiKey = key;
+    keyKnown = true;
+    showKey();
+  })();
+  mine.catch(() => { if (keyLoad === mine) keyLoad = undefined; });
+  return mine;
 }
 
-function setKey(value) {
-  apiKey = value;
+/** La que quedó en este navegador de cuando se guardaba acá: se pasa a la planilla. */
+function localKey() {
+  try { return localStorage.getItem(keyName()) || localStorage.getItem(KEY_STORAGE) || ''; } catch { return ''; }
+}
+const keyName = () => `${KEY_STORAGE}:${google.email()}`;
+function forgetLocalKey() {
   try {
-    if (value) localStorage.setItem(keyName(), value);
-    else localStorage.removeItem(keyName());
+    localStorage.removeItem(keyName());
+    localStorage.removeItem(KEY_STORAGE);
   } catch { /* sin almacenamiento */ }
-  showKey();
+}
+
+/** Guarda en la planilla y recién después la da por buena. */
+async function changeKey(value, done) {
+  const buttons = $('key-form').querySelectorAll('button');
+  for (const node of buttons) node.disabled = true;
+  try {
+    await ensure();
+    await settings.saveKey(value);
+    forgetLocalKey();
+    apiKey = value;
+    keyKnown = true;
+    keyLoad = Promise.resolve();
+    showKey();
+    $('settings').close();
+    toast(done);
+  } catch (error) {
+    showProblem(error.message);
+  } finally {
+    for (const node of buttons) node.disabled = false;
+  }
 }
 
 function showKey() {
   $('key-input').value = apiKey;
   $('key-saved').hidden = !apiKey;
   $('key-delete').hidden = !apiKey;
-  $('key-missing').hidden = Boolean(apiKey);
+  $('key-missing').hidden = !keyKnown || Boolean(apiKey);
   showKeyError(false);
 }
 
@@ -74,16 +110,10 @@ $('key-form').addEventListener('submit', (event) => {
     $('key-input').focus();
     return;
   }
-  setKey(value);
   showError('');
-  $('settings').close();
-  toast('API key guardada');
+  changeKey(value, 'API key guardada');
 });
-$('key-delete').addEventListener('click', () => {
-  setKey('');
-  $('settings').close();
-  toast('API key borrada');
-});
+$('key-delete').addEventListener('click', () => changeKey('', 'API key borrada'));
 for (const id of ['open-settings', 'add-key']) $(id).addEventListener('click', openSettings);
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('click', (event) => {
@@ -183,8 +213,18 @@ $('read').addEventListener('click', async () => {
   if (busy) return;
   showError('');
   if (!apiKey) {
-    openSettings();
-    return;
+    setBusy(true, 'Buscando tu API key…');
+    try {
+      await ensure();
+      await loadKey();
+    } catch (error) {
+      showError(error.message);
+      return;
+    } finally { setBusy(false); }
+    if (!apiKey) {
+      openSettings();
+      return;
+    }
   }
   setBusy(true, 'Leyendo el ticket…');
   $('read').classList.add('is-busy');
@@ -353,6 +393,7 @@ function connect() {
         if (inside && google.email() !== before) leave(); // renovó el acceso con otra cuenta
       }
       enter();
+      loadKey().catch(() => {}); // al leer un ticket se reintenta
       await refresh();
       refreshExpenses(); // para avisar los vencimientos
       if (scan && !scan.id && !scan.saving) saveScan();
@@ -384,7 +425,7 @@ function enter() {
   if (inside) return;
   inside = true;
   stopSample();
-  loadKey();
+  showKey();
   showAccount();
   showInside();
   route();
@@ -402,6 +443,8 @@ function leave() {
   loadedAt = 0;
   scan = null;
   apiKey = '';
+  keyLoad = undefined;
+  keyKnown = false;
   dropPhotos();
   showScan();
   showError('');
@@ -660,5 +703,6 @@ google.prepare().catch(() => {}); // si falla, se reintenta al entrar
 google.onAccountChange(() => location.reload());
 if (google.signedIn() && google.email()) {
   enter();
+  loadKey().catch(() => {});
   refresh().then(refreshExpenses);
 } else showLogin();

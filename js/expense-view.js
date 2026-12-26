@@ -307,18 +307,18 @@ export function renderExpenses(container, data, supermarket, context) {
   const wrap = el('div', undefined, 'table-wrap');
   wrap.append(table);
   const scrolled = container.querySelector('.table-wrap')?.scrollLeft ?? 0;
-  const more = !showAll && rows.length > FIRST && button(`Ver los ${rows.length} meses`, 'chevron-down', 'btn-plain', () => {
-    showAll = true;
+  const more = rows.length > FIRST && button(showAll ? `Ver solo ${FIRST} meses` : `Ver los ${rows.length} meses`, showAll ? 'chevron-up' : 'chevron-down', 'btn-plain sm', () => {
+    showAll = !showAll;
     renderExpenses(container, data, supermarket, context);
   });
   const names = [...quiet];
-  const quietToggle = names.length > 0 && button(showQuiet ? 'Ocultar lo que no se usa' : `Ver también ${names.join(', ')}`, showQuiet ? 'eye-off' : 'eye', 'btn-plain', () => {
+  const quietToggle = names.length > 0 && button(showQuiet ? 'Ocultar lo que no se usa' : `Ver también ${names.join(', ')}`, showQuiet ? 'eye-off' : 'eye', 'btn-plain sm', () => {
     showQuiet = !showQuiet;
     renderExpenses(container, data, supermarket, context);
   });
-  const below = el('div', undefined, 'wrap below');
-  below.append(...[more, quietToggle].filter(Boolean));
-  container.replaceChildren(...[head, issues, due, ...mail, wrap, below].filter(Boolean));
+  const views = el('div', undefined, 'wrap views');
+  views.append(...[more, quietToggle].filter(Boolean));
+  container.replaceChildren(...[head, issues, due, ...mail, views, wrap].filter(Boolean));
   wrap.scrollLeft = scrolled;
 }
 
