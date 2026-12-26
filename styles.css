@@ -116,9 +116,11 @@ body.phone .column { gap: var(--s3); }
 .bar-label { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-2); }
 .bar[aria-pressed="true"] .bar-label { color: var(--ink); font-weight: 800; }
 .shares { display: grid; gap: var(--s3); }
-.share { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px var(--s3); align-items: baseline; }
+.share { text-align: left; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px var(--s3); align-items: baseline; }
 .share-name { font-weight: 700; overflow-wrap: anywhere; }
-.share-track { grid-column: 1 / -1; }
+.share-track { display: block; grid-column: 1 / -1; }
+button.share:hover .share-name { color: var(--brand); }
+.shares > .btn { justify-self: center; }
 .share-track span { display: block; height: 8px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--brand); }
 .rows { display: grid; margin: 0 calc(-1 * var(--s5)); }
 body.phone .rows { margin: 0 calc(-1 * var(--s4)); }

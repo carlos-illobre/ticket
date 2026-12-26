@@ -1,6 +1,6 @@
 # Lector de tickets
 
-App web que lee la foto de un ticket de supermercado con Gemini, lo guarda en una Google Sheet de tu Drive y muestra en qué se va la plata: gasto por mes, productos más comprados, variación de precios, rubros y comercios.
+App web que lee la foto de un ticket de supermercado con Gemini, lo guarda en una Google Sheet de tu Drive y muestra en qué se va la plata: gasto por mes, productos más comprados, variación de precios, productos y comercios.
 
 **https://carlos-illobre.github.io/ticket/**
 

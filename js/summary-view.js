@@ -4,7 +4,6 @@ import * as stats from './stats.js';
 
 const TOP = 8;
 let month = null;
-let order = 'units';
 
 /** Para llegar al resumen de un mes desde otra sección. */
 export function selectMonth(value) { month = value; }
@@ -50,18 +49,27 @@ export function monthBars(rows, current, pick) {
   return node;
 }
 
-/** Renglones con barra horizontal, para comparar partes del gasto. */
-function shares(rows) {
+/** Renglones con barra horizontal, para comparar partes del gasto. Con `open`, tocar uno lo abre. */
+function shares(rows, open) {
   const total = rows.reduce((sum, { value }) => sum + value, 0);
   const node = el('div', undefined, 'shares');
-  for (const { name, value } of rows) {
-    const line = el('div', undefined, 'share');
-    const meter = el('div', undefined, 'share-track');
+  const toShare = (row) => {
+    const line = el(open ? 'button' : 'div', undefined, 'share');
+    if (open) {
+      line.type = 'button';
+      line.addEventListener('click', () => open(row));
+    }
+    const meter = el('span', undefined, 'share-track');
     const fill = el('span');
-    fill.style.width = `${(value / rows[0].value) * 100}%`;
+    fill.style.width = `${(row.value / rows[0].value) * 100}%`;
     meter.append(fill);
-    line.append(el('span', name, 'share-name'), el('span', `${pesos(value)} · ${Math.round((value / total) * 100)} %`, 'num quiet'), meter);
-    node.append(line);
+    line.append(el('span', row.name, 'share-name'), el('span', `${pesos(row.value)} · ${Math.round((row.value / total) * 100)} %`, 'num quiet'), meter);
+    return line;
+  };
+  node.append(...rows.slice(0, TOP).map(toShare));
+  if (rows.length > TOP) {
+    const more = button(`Ver los ${rows.length}`, 'chevron-down', 'btn-plain sm', () => more.replaceWith(...rows.slice(TOP).map(toShare)));
+    node.append(more);
   }
   return node;
 }
@@ -134,20 +142,12 @@ export function renderSummary(container, data, { openProduct, scan }) {
   hero.append(el('span', `${plural(tickets, 'ticket', 'tickets')} · ${pesos(average)} en promedio`, 'quiet'));
   const spending = card('spending', null, hero, months.length > 1 && monthBars(stats.monthly(data), month, pick));
 
-  // Más comprados
-  const ranked = stats.products(data, month, order);
-  const segmented = el('div', undefined, 'segmented');
-  for (const [value, label] of [['units', 'Cantidad'], ['spent', 'Gasto']]) {
-    const option = el('button', label);
-    option.type = 'button';
-    option.setAttribute('aria-pressed', String(order === value));
-    option.addEventListener('click', () => { order = value; redraw(); });
-    segmented.append(option);
-  }
-  const ranking = card('ranking', heading('Más comprados', segmented), ranked.length > 0 && list(ranked, (product) => (
-    order === 'units'
-      ? productItem(product.key, product.name, pesos(product.spent), el('b', amountOf(product), 'num'), openProduct)
-      : productItem(product.key, product.name, amountOf(product), el('b', pesos(product.spent), 'num'), openProduct))));
+  // Los productos: cuántos se compraron y en qué se fue la plata
+  const ranked = stats.products(data, month);
+  const ranking = card('ranking', heading('Más comprados'), ranked.length > 0 && list(ranked, (product) => (
+    productItem(product.key, product.name, pesos(product.spent), el('b', amountOf(product), 'num'), openProduct))));
+  const costly = stats.products(data, month, 'spent').filter(({ spent }) => spent > 0).map(({ key, name, spent }) => ({ key, name, value: spent }));
+  const spentOn = costly.length > 0 && card('part', heading('Por producto'), shares(costly, ({ key, name }) => openProduct(key, name)));
 
   // Precios
   const changes = stats.priceChanges(data, month).filter(({ change }) => Math.abs(change) >= 0.0005);
@@ -159,14 +159,12 @@ export function renderSummary(container, data, { openProduct, scan }) {
       productItem(key, name, `${money.format(from)} → ${money.format(to)} · desde el ${shortDate(since)}`, changePill(change), openProduct)))
     : el('p', 'Cuando vuelvas a comprar un producto a otro precio, vas a ver acá cuánto cambió.', 'quiet plain'));
 
-  const part = (title, field) => {
-    const rows = stats.breakdown(data, month, field);
-    return rows.length ? card('part', heading(title), shares(rows)) : null;
-  };
+  const stores = stats.byStore(data, month);
+  const spentAt = stores.length > 0 && card('part', heading('Por comercio'), shares(stores));
   const left = el('div', undefined, 'column');
   left.append(...[spending, ranking].filter(Boolean));
   const right = el('div', undefined, 'column');
-  right.append(...[prices, part('Por rubro', 'categoria'), part('Por comercio', 'comercio')].filter(Boolean));
+  right.append(...[spentOn, prices, spentAt].filter(Boolean));
   const columns = el('div', undefined, 'columns');
   columns.append(left, right);
 

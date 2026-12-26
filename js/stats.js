@@ -66,14 +66,11 @@ export function products(data, month, order = 'units') {
   })).sort((a, b) => b[order] - a[order] || b.spent - a.spent);
 }
 
-/** Gasto del mes por rubro o por comercio. */
-export function breakdown(data, month, field) {
-  const inMonth = (row) => monthOf(row.fecha) === month;
-  const rows = field === 'categoria'
-    ? data.items.filter(inMonth).map((item) => ({ name: item.categoria || 'Otros', value: item.importe ?? 0 }))
-    : data.tickets.filter(inMonth).map((ticket) => ({ name: ticket.comercio || 'Sin nombre', value: ticket.total ?? 0 }));
-  return [...groupBy(rows, ({ name }) => normalize(name))]
-    .map(([, group]) => ({ name: group[0].name, value: add(group, ({ value }) => value) }))
+/** Gasto del mes en cada comercio. */
+export function byStore(data, month) {
+  const rows = data.tickets.filter(({ fecha }) => monthOf(fecha) === month);
+  return [...groupBy(rows, ({ comercio }) => normalize(comercio))]
+    .map(([, group]) => ({ name: group[0].comercio || 'Sin nombre', value: add(group, ({ total }) => total) }))
     .filter(({ value }) => value > 0).sort((a, b) => b.value - a.value);
 }
 

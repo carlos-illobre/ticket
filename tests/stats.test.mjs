@@ -44,5 +44,5 @@ test('la canasta compara solo productos de los dos meses', () => {
 });
 
 test('une el mismo comercio escrito distinto', () => {
-  assert.deepEqual(stats.breakdown({ ...data, tickets: [{ fecha: '2026-12-01', comercio: 'COTO', total: 1 }, { fecha: '2026-12-02', comercio: 'Coto', total: 2 }] }, '2026-12', 'comercio'), [{ name: 'COTO', value: 3 }]);
+  assert.deepEqual(stats.byStore({ ...data, tickets: [{ fecha: '2026-12-01', comercio: 'COTO', total: 1 }, { fecha: '2026-12-02', comercio: 'Coto', total: 2 }] }, '2026-12'), [{ name: 'COTO', value: 3 }]);
 });
