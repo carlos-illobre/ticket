@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <!-- La tarea, en una línea: sacarle una foto a un ticket y ver todo lo que dice. -->
-  <!-- La página solo puede conectarse con la API de Gemini: protege la API key. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src https://generativelanguage.googleapis.com; base-uri 'none'; form-action 'none'">
+  <!-- La tarea, en una línea: sacarle una foto a un ticket, guardarlo y ver en qué se va la plata. -->
+  <!-- La página solo puede conectarse con las API de Google (Gemini, Drive y Sheets): protege la API key y la cuenta. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; font-src 'self'; img-src 'self' blob: data:; frame-src https://accounts.google.com/gsi/; connect-src https://generativelanguage.googleapis.com https://accounts.google.com/gsi/ https://www.googleapis.com https://sheets.googleapis.com; base-uri 'none'; form-action 'none'">
   <title>Lector de tickets</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🧾%3C/text%3E%3C/svg%3E">
   <script src="kit/theme.js"></script>
@@ -16,6 +16,11 @@
   <header class="top">
     <span class="brand-mark"><i class="icon" data-icon="receipt-text"></i></span>
     <h1 class="brand-name grow">Lector de tickets</h1>
+    <nav id="nav" aria-label="Secciones" hidden>
+      <a href="#" data-view="escanear"><i class="icon" data-icon="scan-text"></i><span>Escanear</span></a>
+      <a href="#resumen" data-view="resumen"><i class="icon" data-icon="chart-column"></i><span>Resumen</span></a>
+      <a href="#tickets" data-view="tickets"><i class="icon" data-icon="receipt"></i><span>Tickets</span></a>
+    </nav>
     <button id="theme" type="button" class="theme-btn" aria-label="Modo oscuro" aria-pressed="false">
       <span class="theme-ico sun"><i class="icon" data-icon="sun"></i></span>
       <span class="theme-ico moon"><i class="icon" data-icon="moon"></i></span>
@@ -24,6 +29,7 @@
   </header>
 
   <main>
+    <div id="escanear">
     <div id="capture" class="stack">
       <div id="key-missing" class="notice urgent" hidden>
         <i class="icon" data-icon="key-round"></i>
@@ -53,15 +59,28 @@
       <div id="error" class="notice error" role="alert" hidden><i class="icon" data-icon="circle-alert"></i><span id="error-text" class="grow"></span></div>
     </div>
 
-    <section id="result" aria-label="Contenido del ticket" tabindex="-1" hidden></section>
+    <section id="result" class="ticket" aria-label="Contenido del ticket" aria-live="polite" hidden></section>
+    </div>
+    <section id="resumen" class="stack" aria-label="Resumen" hidden></section>
+    <section id="tickets" class="stack" aria-label="Tickets guardados" hidden></section>
   </main>
 
   <dialog id="settings" class="dialog" aria-labelledby="settings-title">
     <div class="dialog-head">
       <div class="titles"><h2 id="settings-title">Ajustes</h2></div>
-      <button id="close-settings" type="button" class="close-x" aria-label="Cerrar"><i class="icon" data-icon="x"></i></button>
+      <button type="button" class="close-x" aria-label="Cerrar"><i class="icon" data-icon="x"></i></button>
     </div>
     <div class="dialog-body">
+      <div id="account" class="stack" hidden>
+        <h3 class="t-section">Cuenta de Google</h3>
+        <span id="account-email" class="quiet"></span>
+        <div class="wrap">
+          <button id="account-in" type="button" class="btn"><i class="icon-s" data-icon="log-in"></i><span>Entrar con Google</span></button>
+          <a id="sheet-link" class="btn btn-soft" target="_blank" rel="noopener" hidden><i class="icon-s" data-icon="file-spreadsheet"></i><span>Abrir planilla</span></a>
+          <button id="account-out" type="button" class="btn btn-plain"><i class="icon-s" data-icon="log-out"></i><span>Salir</span></button>
+        </div>
+        <hr class="divider">
+      </div>
       <form id="key-form" class="field" novalidate>
         <label for="key-input">API key de Gemini <span id="key-saved" class="pill success"><i class="icon-s" data-icon="circle-check"></i>Guardada</span></label>
         <input id="key-input" class="input" type="password" placeholder="Pegala acá" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="key-error key-help">
@@ -80,9 +99,26 @@
     </div>
   </dialog>
 
+  <dialog id="product" class="dialog" aria-labelledby="product-title">
+    <div class="dialog-head">
+      <div class="titles"><h2 id="product-title"></h2></div>
+      <button type="button" class="close-x" aria-label="Cerrar"><i class="icon" data-icon="x"></i></button>
+    </div>
+    <div id="product-body" class="dialog-body"></div>
+  </dialog>
+
+  <dialog id="problem" class="dialog sm" aria-labelledby="problem-title">
+    <div class="dialog-head">
+      <span class="head-icon error"><i class="icon" data-icon="circle-alert"></i></span>
+      <div class="titles"><h2 id="problem-title">No se pudo</h2><p id="problem-text"></p></div>
+      <button type="button" class="close-x" aria-label="Cerrar"><i class="icon" data-icon="x"></i></button>
+    </div>
+    <div class="dialog-body"></div>
+  </dialog>
+
   <div id="toasts" class="toast-stack" role="status"></div>
 
   <script src="kit/icons.js"></script>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>

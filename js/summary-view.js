@@ -1,0 +1,237 @@
+// El resumen del mes: gasto, productos más comprados y precios.
+import { button, card, el, empty, icon, money, monthName, monthShort, notice, percent, quantity, shortDate, whole } from './dom.js';
+import * as stats from './stats.js';
+
+const TOP = 8;
+let month = null;
+let order = 'units';
+
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+const pesos = (value) => `$ ${whole.format(value)}`;
+const plural = (count, one, many) => `${whole.format(count)} ${count === 1 ? one : many}`;
+
+/** Suba o baja, con ícono y signo: nunca solo color. */
+function changePill(change) {
+  const flat = Math.abs(change) < 0.0005;
+  const pill = el('span', undefined, `pill ${flat ? '' : change > 0 ? 'error' : 'success'}`);
+  pill.append(icon(flat ? 'equal' : change > 0 ? 'trending-up' : 'trending-down', 'icon-s'), percent.format(change));
+  return pill;
+}
+
+function heading(title, extra) {
+  const node = el('div', undefined, 'row grow');
+  node.append(el('h2', title, 't-section grow'));
+  if (extra) node.append(extra);
+  return node;
+}
+
+/** Barras de gasto por mes; tocar una elige el mes. */
+function monthBars(data, pick) {
+  const rows = stats.monthly(data);
+  const top = Math.max(...rows.map(({ total }) => total), 1);
+  const node = el('div', undefined, 'bars');
+  for (const row of rows) {
+    const selected = row.month === month;
+    const bar = el('button', undefined, 'bar');
+    bar.type = 'button';
+    bar.setAttribute('aria-pressed', String(selected));
+    bar.setAttribute('aria-label', `${monthName(row.month)} ${row.month.slice(0, 4)}: ${pesos(row.total)}`);
+    bar.dataset.tip = `${capital(monthName(row.month))} · ${pesos(row.total)}`;
+    const track = el('span', undefined, 'bar-track');
+    const fill = el('span', undefined, 'bar-fill');
+    fill.style.height = `${(row.total / top) * 100}%`;
+    track.append(fill);
+    bar.append(track, el('span', monthShort(row.month), 'bar-label'));
+    bar.addEventListener('click', () => pick(row.month));
+    node.append(bar);
+  }
+  return node;
+}
+
+/** Renglones con barra horizontal, para comparar partes del gasto. */
+function shares(rows) {
+  const total = rows.reduce((sum, { value }) => sum + value, 0);
+  const node = el('div', undefined, 'shares');
+  for (const { name, value } of rows) {
+    const line = el('div', undefined, 'share');
+    const meter = el('div', undefined, 'share-track');
+    const fill = el('span');
+    fill.style.width = `${(value / rows[0].value) * 100}%`;
+    meter.append(fill);
+    line.append(el('span', name, 'share-name'), el('span', `${pesos(value)} · ${Math.round((value / total) * 100)} %`, 'num quiet'), meter);
+    node.append(line);
+  }
+  return node;
+}
+
+/** Lista que muestra los primeros y despliega el resto. */
+function list(rows, toItem) {
+  const node = el('div', undefined, 'rows');
+  node.append(...rows.slice(0, TOP).map(toItem));
+  if (rows.length > TOP) {
+    const more = button(`Ver los ${rows.length}`, 'chevron-down', 'btn-plain sm', () => more.replaceWith(...rows.slice(TOP).map(toItem)));
+    node.append(more);
+  }
+  return node;
+}
+
+function productItem(key, name, detail, end, openProduct) {
+  const node = el('button', undefined, 'item');
+  node.type = 'button';
+  const main = el('span', undefined, 'main');
+  main.append(el('span', name, 't-row'), el('span', detail, 'quiet'));
+  const side = el('span', undefined, 'end');
+  side.append(end);
+  node.append(main, side);
+  node.addEventListener('click', () => openProduct(key, name));
+  return node;
+}
+
+function amountOf({ units, weighed, amount, unit }) {
+  if (!weighed) return `${quantity.format(units)} un.`;
+  return `${quantity.format(amount)} ${unit ?? 'kg'}`;
+}
+
+export function renderSummary(container, data, { openProduct, scan }) {
+  const months = stats.monthly(data, Infinity);
+  if (!months.length) {
+    container.replaceChildren(empty('chart-column', 'Todavía no hay tickets', 'Escaneá el primero y acá vas a ver tus gastos.', button('Escanear', 'camera', 'btn-primary', scan)));
+    return;
+  }
+  if (!months.some((row) => row.month === month)) month = months.at(-1).month;
+  const redraw = () => renderSummary(container, data, { openProduct, scan });
+  const pick = (value) => { month = value; redraw(); };
+
+  const index = months.findIndex((row) => row.month === month);
+  const step = (label, iconName, target) => {
+    const node = el('button', undefined, 'btn btn-soft btn-icon');
+    node.type = 'button';
+    node.disabled = !target;
+    node.setAttribute('aria-label', label);
+    node.append(icon(iconName));
+    node.addEventListener('click', () => pick(target.month));
+    return node;
+  };
+  const picker = el('div', undefined, 'month-picker');
+  picker.append(step('Mes anterior', 'chevron-left', months[index - 1]), el('h2', `${capital(monthName(month))} ${month.slice(0, 4)}`, 't-title'), step('Mes siguiente', 'chevron-right', months[index + 1]));
+
+  // Gasto del mes. Un mes sin terminar no se compara en porcentaje con uno completo.
+  const { total, tickets, average, previous } = stats.overview(data, month);
+  const before = capital(monthName(stats.shiftMonth(month, -1)));
+  const running = month >= new Date().toLocaleDateString('sv').slice(0, 7);
+  const hero = el('div', undefined, 'hero');
+  const amount = el('span', undefined, 'hero-n num');
+  amount.append(el('span', '$', 'peso'), whole.format(total));
+  hero.append(el('span', running ? 'Llevás gastado' : 'Gastaste', 'hero-label'), amount);
+  if (previous > 0) {
+    const versus = el('span', undefined, 'wrap quiet');
+    if (!running) versus.append(changePill(total / previous - 1));
+    versus.append(running ? `${before} cerró en ${pesos(previous)}` : `contra ${before.toLowerCase()} (${pesos(previous)})`);
+    hero.append(versus);
+  }
+  hero.append(el('span', `${plural(tickets, 'ticket', 'tickets')} · ${pesos(average)} en promedio`, 'quiet'));
+  const spending = card('spending', null, hero, months.length > 1 && monthBars(data, pick));
+
+  // Más comprados
+  const ranked = stats.products(data, month, order);
+  const segmented = el('div', undefined, 'segmented');
+  for (const [value, label] of [['units', 'Cantidad'], ['spent', 'Gasto']]) {
+    const option = el('button', label);
+    option.type = 'button';
+    option.setAttribute('aria-pressed', String(order === value));
+    option.addEventListener('click', () => { order = value; redraw(); });
+    segmented.append(option);
+  }
+  const ranking = card('ranking', heading('Más comprados', segmented), ranked.length > 0 && list(ranked, (product) => (
+    order === 'units'
+      ? productItem(product.key, product.name, pesos(product.spent), el('b', amountOf(product), 'num'), openProduct)
+      : productItem(product.key, product.name, amountOf(product), el('b', pesos(product.spent), 'num'), openProduct))));
+
+  // Precios
+  const changes = stats.priceChanges(data, month).filter(({ change }) => Math.abs(change) >= 0.0005);
+  const basket = stats.basketChange(data, month);
+  const basketLine = basket && el('div', undefined, 'row');
+  basketLine?.append(changePill(basket.change), el('span', `en ${plural(basket.count, 'producto que', 'productos que')} también compraste en ${before.toLowerCase()}`, 'quiet'));
+  const prices = card('prices', heading('Precios'), basketLine, changes.length
+    ? list(changes, ({ key, name, from, to, since, change }) => (
+      productItem(key, name, `${money.format(from)} → ${money.format(to)} · desde el ${shortDate(since)}`, changePill(change), openProduct)))
+    : el('p', 'Cuando vuelvas a comprar un producto a otro precio, vas a ver acá cuánto cambió.', 'quiet plain'));
+
+  const part = (title, field) => {
+    const rows = stats.breakdown(data, month, field);
+    return rows.length ? card('part', heading(title), shares(rows)) : null;
+  };
+  const left = el('div', undefined, 'column');
+  left.append(...[spending, ranking].filter(Boolean));
+  const right = el('div', undefined, 'column');
+  right.append(...[prices, part('Por rubro', 'categoria'), part('Por comercio', 'comercio')].filter(Boolean));
+  const columns = el('div', undefined, 'columns');
+  columns.append(left, right);
+
+  const undated = data.tickets.filter(({ fecha }) => !fecha).length;
+  container.replaceChildren(...[
+    undated > 0 && notice('urgent', 'triangle-alert', `${plural(undated, 'ticket no entra', 'tickets no entran')} en el resumen: su fecha en la planilla no se entiende.`),
+    picker, columns,
+  ].filter(Boolean));
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+function shape(tag, attributes, text) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  if (text) node.textContent = text;
+  return node;
+}
+
+/** Línea de precio en el tiempo. Los valores exactos están en la tabla de abajo. */
+function priceLine(points, width) {
+  const height = 170;
+  const [left, right, top, bottom] = [14, 14, 30, 26];
+  const times = points.map(({ date }) => Date.parse(date));
+  const prices = points.map(({ price }) => price);
+  const [low, high] = [Math.min(...prices), Math.max(...prices)];
+  const x = (time) => left + ((time - times[0]) / (times.at(-1) - times[0])) * (width - left - right);
+  const y = (price) => (high === low ? (top + height - bottom) / 2 : top + ((high - price) / (high - low)) * (height - top - bottom - 10));
+  const svg = shape('svg', { viewBox: `0 0 ${width} ${height}`, width, height, class: 'line-chart', role: 'img', 'aria-label': `Precio desde ${money.format(prices[0])} hasta ${money.format(prices.at(-1))}` });
+  svg.append(shape('line', { x1: 0, x2: width, y1: height - bottom, y2: height - bottom, class: 'axis' }));
+  svg.append(shape('polyline', { points: points.map(({ price }, i) => `${x(times[i])},${y(price)}`).join(' '), class: 'line' }));
+  points.forEach(({ price, date, store }, i) => {
+    const group = shape('g', { class: 'point' });
+    group.dataset.tip = [money.format(price), shortDate(date), store].filter(Boolean).join(' · ');
+    group.append(shape('circle', { cx: x(times[i]), cy: y(price), r: 14, class: 'hit' }), shape('circle', { cx: x(times[i]), cy: y(price), r: 4.5, class: 'mark' }));
+    svg.append(group);
+  });
+  for (const [i, anchor, edge] of [[0, 'start', 0], [points.length - 1, 'end', width]]) {
+    svg.append(shape('text', { x: edge, y: y(prices[i]) - 12, 'text-anchor': anchor, class: 'value' }, money.format(prices[i])));
+    svg.append(shape('text', { x: edge, y: height - 6, 'text-anchor': anchor, class: 'tick' }, shortDate(points[i].date)));
+  }
+  return svg;
+}
+
+export function renderProduct(container, data, key) {
+  const points = stats.priceHistory(data, key);
+  if (!points.length) {
+    container.replaceChildren(el('p', 'No hay precios guardados de este producto.', 'quiet plain'));
+    return;
+  }
+  const parts = [];
+  if (points[0].date !== points.at(-1).date) {
+    const line = el('div', undefined, 'row');
+    line.append(changePill(points.at(-1).price / points[0].price - 1), el('span', `desde el ${shortDate(points[0].date)}`, 'quiet'));
+    const style = getComputedStyle(container);
+    parts.push(line, priceLine(points, container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)));
+  }
+  const table = el('table', undefined, 'table');
+  const head = table.createTHead().insertRow();
+  for (const [label, className] of [['Fecha'], ['Comercio'], ['Precio', 'r']]) {
+    const cell = el('th', label, className);
+    cell.scope = 'col';
+    head.append(cell);
+  }
+  const body = table.createTBody();
+  for (const { date, store, price } of [...points].reverse()) {
+    body.insertRow().append(el('td', shortDate(date), 'num'), el('td', store ?? '–'), el('td', money.format(price), 'r num t-row'));
+  }
+  parts.push(table);
+  container.replaceChildren(...parts);
+}

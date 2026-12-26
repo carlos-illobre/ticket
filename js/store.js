@@ -1,0 +1,198 @@
+// Los tickets guardados: una planilla en el Drive de la persona, con una hoja de
+// tickets y otra de artículos. Las columnas se buscan por su título, así que se
+// pueden reordenar o sumar otras a mano.
+import { api } from './google.js';
+import { normalize } from './stats.js';
+
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
+const MARK = { app: 'lector-de-tickets' };
+
+const TICKETS = {
+  title: 'Tickets',
+  columns: [
+    ['ID', 'id'], ['Fecha', 'fecha', 'date'], ['Hora', 'hora'], ['Comercio', 'comercio'], ['Número', 'numero'],
+    ['Subtotal', 'subtotal', 'number'], ['Descuentos', 'descuentos', 'number'], ['Total', 'total', 'number'],
+    ['Pago', 'pago'], ['Dirección', 'direccion'], ['Detalle', 'detalle'],
+  ],
+};
+const ITEMS = {
+  title: 'Artículos',
+  columns: [
+    ['ID ticket', 'ticket'], ['Fecha', 'fecha', 'date'], ['Comercio', 'comercio'], ['Producto', 'producto'],
+    ['Descripción', 'descripcion'], ['Categoría', 'categoria'], ['Código', 'codigo'], ['Cantidad', 'cantidad', 'number'],
+    ['Unidad', 'unidad'], ['Precio unitario', 'precio_unitario', 'number'], ['Importe', 'importe', 'number'],
+  ],
+};
+
+const DAY = 86_400_000;
+const EPOCH = Date.UTC(1899, 11, 30); // el día 0 de las planillas
+const toSerial = (iso) => (Date.parse(`${iso}T00:00:00Z`) - EPOCH) / DAY;
+
+function toIso(value) {
+  if (typeof value === 'number') return new Date(EPOCH + Math.floor(value) * DAY).toISOString().slice(0, 10);
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value ?? ''); // escrita a mano como texto
+  const iso = match ? `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}` : String(value ?? '');
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : null;
+}
+
+let file;    // { id, sheets: { [título]: { id, header } } }
+let opening; // una sola apertura a la vez, para no crear dos planillas
+export let data = null; // { tickets, items }
+
+export const url = () => (file ? `https://docs.google.com/spreadsheets/d/${file.id}/edit` : null);
+
+export function reset() {
+  file = undefined;
+  opening = undefined;
+  data = null;
+}
+
+/** Busca la planilla (o la crea) y trae todo. */
+export async function load() {
+  if (!file) {
+    opening ??= open();
+    try { file = await opening; } finally { opening = undefined; }
+  }
+  const ranges = [TICKETS, ITEMS].map(({ title }) => `ranges=${encodeURIComponent(`'${title}'`)}`).join('&');
+  let response;
+  try {
+    response = await api(`${SHEETS}/${file.id}/values:batchGet?${ranges}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`);
+  } catch (error) {
+    if (error.status === 400 || error.status === 404) file = undefined; // la borraron o le cambiaron las hojas: se busca otra vez
+    throw error;
+  }
+  const [tickets, items] = [TICKETS, ITEMS].map((sheet, index) => parse(sheet, response.valueRanges[index].values ?? []));
+  data = { tickets, items };
+  return data;
+}
+
+async function open() {
+  const query = encodeURIComponent(`appProperties has { key='app' and value='${MARK.app}' } and trashed=false`);
+  const { files } = await api(`${DRIVE}?q=${query}&orderBy=createdTime&pageSize=1&fields=files(id)`);
+  const isNew = !files.length;
+  const id = files[0]?.id ?? (await api(`${DRIVE}?fields=id`, {
+    method: 'POST',
+    body: { name: 'Lector de tickets', mimeType: 'application/vnd.google-apps.spreadsheet', appProperties: MARK },
+  })).id;
+
+  const { sheets } = await api(`${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
+  const found = Object.fromEntries(sheets.map(({ properties }) => [properties.title, properties.sheetId]));
+  const missing = [TICKETS, ITEMS].filter(({ title }) => found[title] === undefined);
+  if (missing.length) {
+    let next = Math.max(...sheets.map(({ properties }) => properties.sheetId)) + 1;
+    const requests = missing.flatMap(({ title, columns }) => {
+      const sheetId = next++;
+      found[title] = sheetId;
+      return [
+        { addSheet: { properties: { sheetId, title, gridProperties: { frozenRowCount: 1, columnCount: columns.length } } } },
+        { appendCells: {
+          sheetId,
+          fields: 'userEnteredValue,userEnteredFormat.textFormat.bold',
+          rows: [{ values: columns.map(([header]) => ({ userEnteredValue: { stringValue: header }, userEnteredFormat: { textFormat: { bold: true } } })) }],
+        } },
+      ];
+    });
+    if (isNew) requests.push({ deleteSheet: { sheetId: sheets[0].properties.sheetId } }); // la hoja vacía que trae
+    await api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: { requests } });
+  }
+  return { id, sheets: Object.fromEntries([TICKETS, ITEMS].map(({ title }) => [title, { id: found[title] }])) };
+}
+
+function parse({ title, columns }, rows) {
+  const header = (rows[0] ?? []).map(String);
+  const lost = columns.filter(([name]) => !header.includes(name)).map(([name]) => name);
+  if (lost.length) throw new Error(`En la hoja «${title}» de tu planilla falta la columna ${lost.map((name) => `«${name}»`).join(', ')}. Volvé a ponerle ese título.`);
+  file.sheets[title].header = header;
+  const records = [];
+  rows.slice(1).forEach((cells, index) => {
+    const record = { row: index + 1 };
+    for (const [name, key, type] of columns) {
+      const value = cells[header.indexOf(name)];
+      if (value === undefined || value === '') record[key] = null;
+      else if (type === 'date') record[key] = toIso(value);
+      else if (type === 'number') record[key] = typeof value === 'number' ? value : null;
+      else record[key] = String(value);
+    }
+    if (record[columns[0][1]]) records.push(record); // sin ID no es un renglón de la app
+  });
+  return records;
+}
+
+function appendRows({ title, columns }, records) {
+  const { id, header } = file.sheets[title];
+  const byName = new Map(columns.map(([name, key, type]) => [name, { key, type }]));
+  return { appendCells: {
+    sheetId: id,
+    fields: 'userEnteredValue,userEnteredFormat.numberFormat',
+    rows: records.map((record) => ({ values: header.map((name) => {
+      const column = byName.get(name);
+      const value = column && record[column.key];
+      if (value === null || value === undefined || value === '') return {};
+      if (column.type === 'date') return { userEnteredValue: { numberValue: toSerial(value) }, userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'yyyy-mm-dd' } } };
+      // stringValue nunca se interpreta como fórmula, diga lo que diga el ticket.
+      return { userEnteredValue: column.type === 'number' ? { numberValue: value } : { stringValue: String(value) } };
+    }) })),
+  } };
+}
+
+const digits = (value) => String(value ?? '').replace(/\D/g, '').replace(/^0+/, '');
+
+/** El ticket ya guardado que es el mismo que este, si lo hay. */
+export function findDuplicate(tickets, ticket) {
+  return tickets.find((saved) => {
+    if (saved.fecha !== ticket.fecha_iso) return false;
+    const number = digits(ticket.numero_comprobante);
+    if (number.length >= 3 && number === digits(saved.numero)) return true;
+    if (saved.total === null || saved.total !== ticket.total) return false;
+    return saved.hora && ticket.hora ? saved.hora === ticket.hora : normalize(saved.comercio) === normalize(ticket.comercio);
+  });
+}
+
+/** Guarda un ticket leído. Devuelve { id } o { duplicate } si ya estaba. */
+export async function save(ticket, { force = false } = {}) {
+  await load(); // lo último, por si se guardó algo desde otro dispositivo
+  const duplicate = !force && findDuplicate(data.tickets, ticket);
+  if (duplicate) return { duplicate };
+
+  const { articulos = [], ...rest } = ticket;
+  const id = crypto.randomUUID();
+  const discounts = ticket.descuentos ?? [];
+  const record = {
+    id, fecha: ticket.fecha_iso, hora: ticket.hora, comercio: ticket.comercio || ticket.razon_social,
+    numero: ticket.numero_comprobante, subtotal: ticket.subtotal, total: ticket.total, direccion: ticket.direccion,
+    descuentos: discounts.length ? -discounts.reduce((sum, { importe }) => sum + Math.abs(importe ?? 0), 0) : null,
+    pago: (ticket.pagos ?? []).map(({ descripcion }) => descripcion).filter(Boolean).join(', '),
+    detalle: JSON.stringify(rest).slice(0, 49_000), // una celda admite 50.000 caracteres
+  };
+  const items = articulos.map((item) => ({ ...item, ticket: id, fecha: record.fecha, comercio: record.comercio }));
+  await update([appendRows(TICKETS, [record]), ...(items.length ? [appendRows(ITEMS, items)] : [])]);
+  await load();
+  return { id };
+}
+
+/** Borra un ticket y sus artículos. */
+export async function remove(id) {
+  await load(); // los números de fila tienen que ser los de ahora
+  const rows = (records, key, { title }) => records.filter((record) => record[key] === id)
+    .map(({ row }) => row).sort((a, b) => b - a) // de abajo hacia arriba, para no correr las que faltan
+    .map((row) => ({ deleteDimension: { range: { sheetId: file.sheets[title].id, dimension: 'ROWS', startIndex: row, endIndex: row + 1 } } }));
+  const requests = [...rows(data.items, 'ticket', ITEMS), ...rows(data.tickets, 'id', TICKETS)];
+  if (requests.length) await update(requests);
+  await load();
+}
+
+// Todo va en un solo pedido: o se aplica entero o no se aplica nada.
+const update = (requests) => api(`${SHEETS}/${file.id}:batchUpdate`, { method: 'POST', body: { requests } });
+
+/** Vuelve a armar el ticket tal como se leyó. */
+export function restore(record) {
+  let detail = {};
+  try { detail = JSON.parse(record.detalle); } catch { /* lo editaron a mano: queda lo de las columnas */ }
+  return {
+    ...detail,
+    comercio: record.comercio, fecha_iso: record.fecha, hora: record.hora, total: record.total,
+    subtotal: record.subtotal, numero_comprobante: record.numero, direccion: record.direccion,
+    articulos: data.items.filter(({ ticket }) => ticket === record.id),
+  };
+}
