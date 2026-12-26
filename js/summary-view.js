@@ -102,14 +102,30 @@ function amountOf({ units, weighed, amount, unit }) {
   return `${quantity.format(amount)} ${unit ?? 'kg'}`;
 }
 
-export function renderSummary(container, data, { openProduct, scan }) {
+/** Los tickets del mes, del más nuevo al más viejo. Los que no tienen fecha están en todos, para poder encontrarlos. */
+function ticketsCard(data) {
+  const tickets = data.tickets.filter(({ fecha }) => !fecha || stats.monthOf(fecha) === month)
+    .sort((a, b) => `${b.fecha ?? ''}${b.hora ?? ''}`.localeCompare(`${a.fecha ?? ''}${a.hora ?? ''}`));
+  return card('tickets', heading('Tickets', el('span', tickets.length, 'pill')), list(tickets, (ticket) => {
+    const item = el('a', undefined, 'item');
+    item.href = `#ticket/${ticket.id}`;
+    const main = el('span', undefined, 'main');
+    main.append(el('span', ticket.comercio ?? 'Sin nombre', 't-row'), el('span', [ticket.fecha ? shortDate(ticket.fecha) : 'Sin fecha', ticket.hora].filter(Boolean).join(' · '), 'quiet'));
+    const end = el('span', undefined, 'end');
+    end.append(el('span', ticket.total === null ? '–' : `$ ${money.format(ticket.total)}`, 't-row num'));
+    item.append(main, end);
+    return item;
+  }));
+}
+
+export function renderSummary(container, data, { openProduct }) {
   const months = stats.monthly(data, Infinity);
   if (!months.length) {
-    container.replaceChildren(empty('chart-column', 'Todavía no hay tickets', 'Escaneá el primero y acá vas a ver tus gastos.', button('Escanear', 'camera', 'btn-primary', scan)));
+    container.replaceChildren(empty('receipt', 'Todavía no hay tickets', 'Escaneá el primero y acá vas a ver tus gastos.'));
     return;
   }
   if (!months.some((row) => row.month === month)) month = months.at(-1).month;
-  const redraw = () => renderSummary(container, data, { openProduct, scan });
+  const redraw = () => renderSummary(container, data, { openProduct });
   const pick = (value) => { month = value; redraw(); };
 
   const index = months.findIndex((row) => row.month === month);
@@ -162,7 +178,7 @@ export function renderSummary(container, data, { openProduct, scan }) {
   const stores = stats.byStore(data, month);
   const spentAt = stores.length > 0 && card('part', heading('Por comercio'), shares(stores));
   const left = el('div', undefined, 'column');
-  left.append(...[spending, ranking].filter(Boolean));
+  left.append(...[spending, ranking, ticketsCard(data)].filter(Boolean));
   const right = el('div', undefined, 'column');
   right.append(...[spentOn, prices, spentAt].filter(Boolean));
   const columns = el('div', undefined, 'columns');

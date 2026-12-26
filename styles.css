@@ -89,7 +89,7 @@ body.phone .items .table-scroll { padding-right: 10px; }
 #nav { display: flex; gap: 2px; padding: 3px; margin-right: var(--s2); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--sunken); }
 #nav a { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 var(--s4); border-radius: var(--radius-sm); color: var(--brand); font: 500 15px/1 var(--font-display); text-decoration: none; }
 #nav a[aria-current] { background: var(--selected); color: var(--on-selected); box-shadow: var(--shadow-press); }
-body.phone #nav { position: fixed; z-index: 8; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 0; padding: 0 0 env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface); }
+body.phone #nav { position: fixed; z-index: 8; inset: auto 0 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 0; margin: 0; padding: 0 0 env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface); }
 body.phone #nav a { flex-direction: column; justify-content: center; gap: 3px; min-height: var(--nav-h); padding: 0; background: none; box-shadow: none; color: var(--text-2); font-size: 12.5px; }
 body.phone #nav a .icon { box-sizing: content-box; padding: 5px 15px; border-radius: var(--radius); }
 body.phone #nav a[aria-current] { color: var(--brand); font-weight: 600; }
@@ -97,7 +97,19 @@ body.phone #nav a[aria-current] .icon { background: var(--brand-soft); }
 body.phone.with-nav main { padding-bottom: calc(var(--nav-h) + var(--s6) + env(safe-area-inset-bottom)); }
 body.phone.with-nav .toast-stack { bottom: calc(var(--nav-h) + 12px + env(safe-area-inset-bottom)); }
 
-/* ---------------- Resumen ---------------- */
+/* ---------------- Supermercado ---------------- */
+.back { margin: 0 0 var(--s2) calc(-1 * var(--s2)); }
+.home { position: relative; }
+.scan-bar { position: absolute; z-index: 1; top: 0; right: 0; }
+.scan-bar .btn { min-height: 44px; font-size: 16px; }
+#scan-gallery { display: none; } /* en la computadora, «Escanear» ya abre los archivos */
+/* En el celular, siempre a mano sobre el menú */
+body.phone .scan-bar { position: fixed; z-index: 7; top: auto; right: 0; left: 0; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); display: grid; grid-template-columns: auto 1fr; gap: var(--s2); padding: var(--s2) var(--pad); background: var(--glass-surface); border-top: 1px solid var(--border); backdrop-filter: blur(12px); }
+body.phone .scan-bar .btn { min-height: 52px; font-size: 18px; }
+body.phone #scan-gallery { display: inline-flex; padding: 0 var(--s4); }
+body.phone #scan-gallery span { display: none; }
+body.phone.with-nav main:has(> #super:not([hidden])) { padding-bottom: calc(var(--nav-h) + 92px + env(safe-area-inset-bottom)); }
+body.phone.with-nav:has(#super:not([hidden])) .toast-stack { bottom: calc(var(--nav-h) + 80px + env(safe-area-inset-bottom)); }
 .month-picker { display: flex; align-items: center; justify-content: center; gap: var(--s3); }
 .month-picker h2 { min-width: 9.5em; text-align: center; }
 body.phone .month-picker { justify-content: space-between; }
@@ -128,7 +140,6 @@ body.phone .rows { margin: 0 calc(-1 * var(--s4)); }
 .rows > .btn { justify-self: center; margin-top: var(--s2); }
 .item { text-decoration: none; }
 .item .main > * { overflow-wrap: anywhere; }
-#tickets .group-head { margin: var(--s2) var(--s4) 6px; }
 .notice form .input { flex: 1; width: auto; min-width: 0; }
 body.phone .notice:has(form) { flex-wrap: wrap; }
 body.phone .notice:has(form) .grow { flex-basis: 70%; }

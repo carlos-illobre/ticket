@@ -17,10 +17,8 @@
     <span class="brand-mark"><i class="icon" data-icon="receipt-text"></i></span>
     <h1 class="brand-name grow">Lector de tickets</h1>
     <nav id="nav" aria-label="Secciones" hidden>
-      <a href="#" data-view="escanear"><i class="icon" data-icon="scan-text"></i><span>Escanear</span></a>
-      <a href="#resumen" data-view="resumen"><i class="icon" data-icon="chart-column"></i><span>Resumen</span></a>
+      <a href="#" data-view="super"><i class="icon" data-icon="shopping-cart"></i><span>Supermercado</span></a>
       <a href="#gastos" data-view="gastos"><i class="icon" data-icon="wallet"></i><span>Gastos</span><b id="due-count" class="count" aria-label="por vencer" hidden></b></a>
-      <a href="#tickets" data-view="tickets"><i class="icon" data-icon="receipt"></i><span>Tickets</span></a>
     </nav>
     <button id="theme" type="button" class="theme-btn" aria-label="Modo oscuro" aria-pressed="false">
       <span class="theme-ico sun"><i class="icon" data-icon="sun"></i></span>
@@ -59,7 +57,7 @@
 
       <ul class="perks">
         <li class="card"><span class="tile lg"><i class="icon" data-icon="chart-column"></i></span><span class="t-row">Gasto por mes</span><span class="quiet">Por producto y por comercio</span></li>
-        <li class="card"><span class="tile lg"><i class="icon" data-icon="shopping-cart"></i></span><span class="t-row">Más comprados</span><span class="quiet">Por cantidad o por gasto</span></li>
+        <li class="card"><span class="tile lg"><i class="icon" data-icon="shopping-cart"></i></span><span class="t-row">Más comprados</span><span class="quiet">Cuánto llevás de cada cosa</span></li>
         <li class="card"><span class="tile lg"><i class="icon" data-icon="trending-up"></i></span><span class="t-row">Precios</span><span class="quiet">Cuánto cambió cada producto</span></li>
       </ul>
       <div class="seals">
@@ -69,9 +67,20 @@
       </div>
     </div>
 
-    <div id="escanear" hidden>
-    <div id="capture" class="stack">
+    <section id="super" class="stack" aria-label="Supermercado" hidden>
       <div id="due"></div>
+      <div class="home">
+        <div class="scan-bar">
+          <button id="scan-gallery" type="button" class="btn btn-soft lg" aria-label="Elegir imagen"><i class="icon" data-icon="image"></i><span>Elegir imagen</span></button>
+          <button id="scan-camera" type="button" class="btn btn-primary lg"><i class="icon" data-icon="camera"></i><span>Escanear</span></button>
+        </div>
+        <div id="summary" class="stack"></div>
+      </div>
+    </section>
+
+    <div id="escanear" hidden>
+    <a href="#" class="btn btn-plain sm back"><i class="icon-s" data-icon="arrow-left"></i><span>Supermercado</span></a>
+    <div id="capture" class="stack">
       <div id="key-missing" class="notice urgent" hidden>
         <i class="icon" data-icon="key-round"></i>
         <span class="grow">Falta tu API key de Gemini</span>
@@ -102,9 +111,11 @@
 
     <section id="result" class="ticket" aria-label="Contenido del ticket" aria-live="polite" hidden></section>
     </div>
-    <section id="resumen" class="stack" aria-label="Resumen" hidden></section>
     <section id="gastos" class="stack" aria-label="Gastos del mes" hidden></section>
-    <section id="tickets" class="stack" aria-label="Tickets guardados" hidden></section>
+    <div id="ticket" hidden>
+      <a href="#" class="btn btn-plain sm back"><i class="icon-s" data-icon="arrow-left"></i><span>Supermercado</span></a>
+      <div id="ticket-detail"></div>
+    </div>
   </main>
 
   <dialog id="settings" class="dialog" aria-labelledby="settings-title">

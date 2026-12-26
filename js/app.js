@@ -1,11 +1,11 @@
-import { $, button, el, empty, icon, isEmpty, money, monthName, notice, shortDate, toast } from './dom.js';
+import { $, button, el, empty, icon, isEmpty, money, notice, shortDate, toast } from './dom.js';
 import * as expenses from './expenses.js';
 import { countDue, dueCard, renderExpenses } from './expense-view.js';
 import * as files from './files.js';
 import { readTicket, validDate } from './gemini.js';
 import * as google from './google.js';
 import { startSample, stopSample } from './login.js';
-import { knownNames, monthly, monthOf } from './stats.js';
+import { knownNames, monthly } from './stats.js';
 import * as store from './store.js';
 import { renderProduct, renderSummary, selectMonth } from './summary-view.js';
 import { mismatch, ticketCards } from './ticket-view.js';
@@ -15,6 +15,7 @@ const MAX_SIDE = 3072; // px; suficiente para letra chica sin subir fotos enorme
 
 let photos = []; // { blob, url }; solo en memoria, se descartan al guardar el ticket
 let busy = false;
+let startNew = false; // la próxima foto es de otro ticket
 let inside = false; // sin entrar con Google no se muestra nada
 let scan = null; // el ticket recién leído: { ticket, id, notice }
 
@@ -112,6 +113,9 @@ async function addPhotos(event) {
   const files = [...event.target.files];
   event.target.value = ''; // permite volver a elegir el mismo archivo
   if (!files.length) return;
+  if (startNew) newTicket(); // desde la pantalla principal siempre es otro ticket
+  startNew = false;
+  location.hash = '#escanear';
   showError('');
   setBusy(true, 'Preparando la foto…');
   for (const file of files) {
@@ -125,8 +129,16 @@ async function addPhotos(event) {
   setBusy(false);
   showPhotos();
 }
-$('camera').addEventListener('change', addPhotos);
-$('gallery').addEventListener('change', addPhotos);
+for (const id of ['camera', 'gallery']) {
+  $(id).addEventListener('change', addPhotos);
+  $(id).addEventListener('click', () => { startNew = false; });
+  $(`scan-${id}`).addEventListener('click', () => {
+    if (busy) return;
+    // Un solo toque: la cámara en el celular; en la computadora, los archivos (que pueden ser varios).
+    $(document.body.classList.contains('phone') ? id : 'gallery').click();
+    startNew = true;
+  });
+}
 
 function showPhotos() {
   $('photos').replaceChildren(...photos.map((photo, index) => {
@@ -299,7 +311,7 @@ function newTicket() {
   showScan();
   window.scrollTo(0, 0);
   if (left && !left.id && !left.saving) {
-    toast('Quedó sin guardar', { label: 'Volver', onClick: () => { scan = left; location.hash = ''; showScan(); } });
+    toast('Quedó sin guardar', { label: 'Volver', onClick: () => { scan = left; location.hash = '#escanear'; showScan(); } });
   }
 }
 
@@ -315,7 +327,7 @@ async function deleteTicket(id, ticket) {
     scan = null;
     showScan();
   }
-  if (location.hash === `#tickets/${id}`) location.replace('#tickets');
+  if (location.hash === `#ticket/${id}` || location.hash === '#escanear') location.replace('#');
   renderData();
   toast('Ticket borrado', { label: 'Deshacer', onClick: async () => {
     try {
@@ -394,7 +406,7 @@ function leave() {
   showScan();
   showError('');
   $('key-input').value = '';
-  for (const id of ['resumen', 'gastos', 'tickets', 'due', 'toasts', 'product-body', 'expense-body', 'expense-foot']) $(id).replaceChildren();
+  for (const id of ['summary', 'gastos', 'ticket-detail', 'due', 'toasts', 'product-body', 'expense-body', 'expense-foot']) $(id).replaceChildren();
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   if (location.hash) history.replaceState(null, '', location.pathname);
 }
@@ -488,9 +500,9 @@ $('account-out').addEventListener('click', () => {
 function renderData() {
   if (!inside) return;
   showDue();
-  const [view, id] = location.hash.slice(1).split('/');
-  if (!VIEWS.slice(1).includes(view)) return;
-  const container = $(view);
+  const { view, id } = place();
+  if (view === 'escanear') return;
+  const container = $({ super: 'summary', ticket: 'ticket-detail', gastos: 'gastos' }[view]);
   const problem = loadError || (view === 'gastos' ? expensesError : '');
   if (!store.data || (view === 'gastos' && !expenses.data)) {
     container.replaceChildren(connecting || (google.signedIn() && !problem)
@@ -500,18 +512,18 @@ function renderData() {
         : empty('cloud-upload', 'Volvé a entrar', 'Por seguridad, el acceso de Google dura una hora.', button('Entrar', 'log-in', 'btn-primary', retry)));
     return;
   }
-  if (view === 'resumen') renderSummary(container, store.data, { openProduct, scan: () => { location.hash = ''; } });
+  if (view === 'super') renderSummary(container, store.data, { openProduct });
   else if (view === 'gastos') {
     const supermarket = new Map(monthly(store.data, Infinity).filter(({ total }) => total > 0).map(({ month, total }) => [month, total]));
     renderExpenses(container, expenses.data, supermarket, expenseContext);
-  } else renderTickets(container, id);
+  } else renderTicket(container, id);
 }
 
 const expenseContext = {
   ensure,
   changed: () => { expensesAt = Date.now(); renderData(); },
   problem: showProblem,
-  openSummary: (month) => { selectMonth(month); location.hash = '#resumen'; },
+  openSummary: (month) => { selectMonth(month); location.hash = ''; },
   editMonth: () => { location.hash = '#gastos'; }, // la sección de gastos lo reemplaza por el formulario
 };
 
@@ -529,51 +541,17 @@ async function retry() {
   if (location.hash === '#gastos' && google.signedIn()) await refreshExpenses();
 }
 
-function renderTickets(container, id) {
-  const record = id && store.data.tickets.find((ticket) => ticket.id === id);
-  if (record) {
-    const ticket = store.restore(record);
-    const cards = el('div', undefined, 'ticket');
-    cards.append(...ticketCards(ticket, [
-      button('Volver', 'arrow-left', 'btn-soft', () => { location.hash = '#tickets'; }),
-      button('Borrar', 'trash-2', 'btn-danger', () => deleteTicket(id, ticket)),
-    ]));
-    container.replaceChildren(cards);
+/** Un ticket guardado, completo. */
+function renderTicket(container, id) {
+  const record = store.data.tickets.find((ticket) => ticket.id === id);
+  if (!record) {
+    container.replaceChildren(empty('receipt', 'Ese ticket ya no está'));
     return;
   }
-  const tickets = [...store.data.tickets].sort((a, b) => `${b.fecha ?? ''}${b.hora ?? ''}`.localeCompare(`${a.fecha ?? ''}${a.hora ?? ''}`));
-  if (!tickets.length) {
-    container.replaceChildren(empty('receipt', 'Todavía no hay tickets', 'Los que escanees van a quedar acá.', button('Escanear', 'camera', 'btn-primary', () => { location.hash = ''; })));
-    return;
-  }
-  const head = el('div', undefined, 'row');
-  const link = el('a', undefined, 'btn btn-soft sm');
-  link.href = store.url();
-  link.target = '_blank';
-  link.rel = 'noopener';
-  link.append(icon('file-spreadsheet', 'icon-s'), el('span', 'Abrir planilla'));
-  head.append(el('h2', 'Tickets', 't-title grow'), link);
-  const groups = [];
-  let month;
-  for (const ticket of tickets) {
-    if (!groups.length || monthOf(ticket.fecha) !== month) {
-      month = monthOf(ticket.fecha);
-      const group = el('section');
-      group.append(el('h3', month ? `${monthName(month)} ${month.slice(0, 4)}` : 'Sin fecha', 'group-head'), el('div', undefined, 'list'));
-      groups.push(group);
-    }
-    const item = el('a', undefined, 'item');
-    item.href = `#tickets/${ticket.id}`;
-    const tile = el('span', undefined, 'tile');
-    tile.append(icon('receipt'));
-    const main = el('span', undefined, 'main');
-    main.append(el('span', ticket.comercio ?? 'Sin nombre', 't-row'), el('span', [ticket.fecha && shortDate(ticket.fecha), ticket.hora].filter(Boolean).join(' · '), 'quiet'));
-    const end = el('span', undefined, 'end');
-    end.append(el('span', isEmpty(ticket.total) ? '–' : `$ ${money.format(ticket.total)}`, 't-row num'));
-    item.append(tile, main, end);
-    groups.at(-1).lastChild.append(item);
-  }
-  container.replaceChildren(head, ...groups);
+  const ticket = store.restore(record);
+  const cards = el('div', undefined, 'ticket');
+  cards.append(...ticketCards(ticket, [button('Borrar', 'trash-2', 'btn-danger', () => deleteTicket(id, ticket))]));
+  container.replaceChildren(cards);
 }
 
 function openProduct(key, name) {
@@ -584,15 +562,22 @@ function openProduct(key, name) {
 
 /* ---------- Navegación ---------- */
 
-const VIEWS = ['escanear', 'resumen', 'gastos', 'tickets'];
+// Supermercado (el resumen con los tickets), leer un ticket, un ticket guardado y los gastos.
+const VIEWS = ['super', 'escanear', 'ticket', 'gastos'];
+
+/** La vista según la dirección. Las viejas (#resumen, #tickets) llevan a Supermercado. */
+function place() {
+  const [name, id] = location.hash.slice(1).split('/');
+  if (name === 'tickets' && id) return { view: 'ticket', id };
+  return { view: VIEWS.includes(name) && name !== 'super' ? name : 'super', id };
+}
 
 function route() {
   if (!inside) return;
-  const view = location.hash.slice(1).split('/')[0];
-  const active = VIEWS.includes(view) ? view : VIEWS[0];
+  const { view: active } = place();
   for (const id of VIEWS) $(id).hidden = id !== active;
   for (const link of $('nav').children) {
-    if (link.dataset.view === active) link.setAttribute('aria-current', 'page');
+    if (link.dataset.view === (active === 'gastos' ? 'gastos' : 'super')) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   window.scrollTo(0, 0);
@@ -604,7 +589,7 @@ window.addEventListener('hashchange', route);
 $('nav').addEventListener('click', (event) => {
   // Si ya había entrado, este clic alcanza para renovar el permiso.
   const view = event.target.closest('a')?.dataset.view;
-  if (view && view !== 'escanear' && google.email() && !google.signedIn() && (!store.data || (view === 'gastos' && !expenses.data))) retry();
+  if (view && google.email() && !google.signedIn() && (!store.data || (view === 'gastos' && !expenses.data))) retry();
 });
 
 /* ---------- Estado de la página ---------- */
