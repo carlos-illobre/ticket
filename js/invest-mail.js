@@ -47,7 +47,8 @@ function fiwind(subject, text, date) {
     const lines = [...text.matchAll(new RegExp(`👉 ${QUANTITY} ${COIN}`, 'gu'))];
     return lines.length ? lines.map(([, amount, coin]) => ({ at: `${last} 23:59`, type: 'Renta', asset: coin, quantity: 0, currency: coin, amount: es(amount), detail: 'Rendimientos del mes' })) : null;
   }
-  const amount = find(text, `Monto: ${QUANTITY} ${COIN}`);
+  // Vale lo del asunto: en los pagos con tarjeta, «Monto» es el precio del comercio y no lo debitado.
+  const amount = find(subject, `^\\S+ ${QUANTITY} ${COIN}$`) ?? find(text, `Monto: ${QUANTITY} ${COIN}`);
   const move = { Recibiste: 'Depósito', Enviaste: 'Retiro', Pagaste: 'Pago', Devolución: 'Depósito' }[subject.split(' ')[0]];
   if (move) return amount && [{ at, ...cash(move, amount[2], es(amount[1]), /Comercio: (.+?) Monto/.exec(text)?.[1] ?? '') }];
   return []; // publicidad, avisos de servicios, boletos

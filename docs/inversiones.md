@@ -12,10 +12,10 @@ Hace falta la cuenta aparte y el script de [facturas por email](facturas-por-ema
 
 | | From | Subject |
 |---|---|---|
-| Operaciones | `no-reply@fiwind.io OR accountactivity@bullmarketbrokers.com` | |
+| Operaciones | `no-reply@fiwind.io OR accountactivity@bullmarketbrokers.com` | `compraste OR vendiste OR recibiste OR enviaste OR pagaste OR "pago de" OR "ganancias mensuales" OR devolución OR operaciones` |
 | Depósitos y retiros | `binance.com OR nexo.com OR backpack.exchange OR noreply@bullmarketbrokers.com` | `"Deposit Confirmed" OR "Withdrawal Successful" OR "Top-up received" OR "Ingreso de dinero"` |
 
-El asunto del segundo importa: así no se reenvían códigos de acceso ni pedidos de confirmación.
+El asunto importa: así no se reenvían avisos de inicio de sesión, códigos de acceso ni pedidos de confirmación.
 
 Cada aviso posterior a la carga actualiza la cuenta. Los anteriores solo sirven para calcular costos y ventas. Binance y Nexo no avisan las compras y ventas ni los intereses: cada tanto hay que tocar **Actualizar**.
 

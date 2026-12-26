@@ -23,6 +23,8 @@ test('Fiwind: compras, ventas, conversiones, letras, rentas y traspasos', () => 
   assert.deepEqual(read(FIWIND, '¡Resumen de tus ganancias mensuales!', '9 ARS Generados en total en el mes de diciembre Tus rendimientos 👉 5,6 ARS Tus 👉 0,0003 BTC (≈ 4 ARS)', '2027-01-04'),
     [{ at: '2026-12-31 23:59', type: 'Renta', asset: 'ARS', quantity: 0, currency: 'ARS', amount: 5.6 }, { at: '2026-12-31 23:59', type: 'Renta', asset: 'BTC', quantity: 0, currency: 'BTC', amount: 0.0003 }]);
   assert.equal(read(FIWIND, 'Recibiste 8,25 USDT', 'Depósito Fecha: 09-03-2027 15:34 Operación: Depósito Monto: 8,25 USDT Red')[0].type, 'Depósito');
+  assert.deepEqual(read(FIWIND, 'Pagaste 1.500,50 ARS', '1.500,50 ARS Pago con tarjeta Fecha: 09/03/2027 18:44 Comercio: TIENDA Monto: 1,00 USD / 1.000,00 ARS Tipo de cambio'),
+    [{ at: '2027-03-09 18:44', type: 'Pago', asset: 'ARS', quantity: 1500.5, currency: '', amount: 0 }]);
   assert.deepEqual(read(FIWIND, 'Tenés un servicio a pagar', 'algo'), []);
   assert.equal(readMovements(mail(FIWIND, 'Compraste AO99', 'otro formato')), null);
 });
