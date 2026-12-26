@@ -1,7 +1,7 @@
 // La grilla de gastos del mes y los formularios para cargarla.
 import { $, button, el, empty, icon, isEmpty, money, monthName, notice, percent, shortDate, toast } from './dom.js';
 import {
-  advise, discountOf, dueDate, dueSoon, grid, grossOf, isReserved, parseAmount, parseTable, PAY, previousAmount, refundOf, SEPARATOR, services, settings, SUPERMARKET, toPay, totalOf, YIELD,
+  ACCOUNT, addsIn, advise, cardsOf, discountOf, dueDate, dueSoon, grid, grossOf, isReserved, methodOf, parseAmount, parseTable, PAY, previousAmount, refundOf, SEPARATOR, services, settings, SUPERMARKET, toPay, totalOf, YIELD,
 } from './expense-math.js';
 import * as expenses from './expenses.js';
 import { likelyColumns, missingMail, NOWHERE, planMail } from './mail.js';
@@ -103,7 +103,11 @@ export function dueCard(data, context, all = false) {
       actions.append(act('Sin reintegro', 'x', () => expenses.saveMonth(month, { [header]: Math.round((amount + discount) * 100) / 100 }, { [header]: { discount: null } }),
         `${header}: sin descuento`, () => expenses.saveMonth(month, { [header]: amount }, { [header]: { discount } })));
     }
-    actions.append(act('Pagado', 'check', () => expenses.markPaid(month, header, todayDate()), `${header}: pagado`, () => expenses.markPaid(month, header, null)));
+    const rule = settings(data, header);
+    if (cardsOf(data).length && (rule.pay === 'card' || rule.viaCard)) {
+      const advised = advise(data, { ...entry, amount: amount === null ? null : amount + (discount ?? 0) }, todayDate())?.card?.header;
+      actions.append(button('Pagado', 'check', 'sm', () => askMethod(data, month, header, advised ?? ACCOUNT, context)));
+    } else actions.append(act('Pagado', 'check', () => expenses.markPaid(month, header, todayDate(), ACCOUNT), `${header}: pagado`, () => expenses.markPaid(month, header, null)));
     item.append(tile, main, actions);
     node.append(item);
   }
@@ -230,6 +234,10 @@ export function renderExpenses(container, data, supermarket, context) {
   const soon = new Map(dueSoon(data, todayDate()).map((item) => [`${item.month}|${item.header}`, item.days]));
   const starts = new Set(groups.map(({ columns }) => columns[0].header));
   const body = table.createTBody();
+  const methodMark = (month, header) => {
+    const method = methodOf(data, month, header);
+    return method && (addsIn(data, month, header) !== settings(data, header).adds || method !== ACCOUNT) ? el('span', method === ACCOUNT ? 'sumado' : `con ${method}`, 'quieter under') : null;
+  };
   const compare = (value, previous) => {
     if (value === null || !(previous > 0)) return null;
     const difference = value / previous - 1;
@@ -252,8 +260,8 @@ export function renderExpenses(container, data, supermarket, context) {
     for (const { service, columns } of groups) {
       for (const { header } of columns) {
         const { value, previous } = cells[header];
-        const cell = el('td', undefined, `r cell${starts.has(header) ? ' start' : ''}${settings(data, header).adds ? '' : ' apart'}`);
-        cell.append(...[el('span', value === null ? '–' : money.format(value), 'num'), compare(value, previous)].filter(Boolean));
+        const cell = el('td', undefined, `r cell${starts.has(header) ? ' start' : ''}${addsIn(data, month, header) ? '' : ' apart'}`);
+        cell.append(...[el('span', value === null ? '–' : money.format(value), 'num'), compare(value, previous), methodMark(month, header)].filter(Boolean));
         const days = soon.get(`${month}|${header}`);
         if (days !== undefined) cell.append(el('span', dueText(days), `pill sm ${days < 0 ? 'error' : 'urgent'}`));
         cell.addEventListener('click', () => edit(month, header));
@@ -345,14 +353,16 @@ function monthCards(data, supermarket, { edit, redraw, openSummary }) {
     return Math.abs(difference) < 0.0005 ? 'igual' : percent.format(difference);
   };
   for (const { service, columns } of services(data.headers)) {
-    const { pay, adds } = settings(data, columns[0].header);
+    const { pay } = settings(data, columns[0].header);
+    const adds = columns.some(({ header }) => addsIn(data, month, header));
+    const methods = [...new Set(columns.map(({ header }) => methodOf(data, month, header)).filter((method) => method && method !== ACCOUNT))];
     const divided = columns.length > 1;
     const sum = divided ? sums[service] : cells[columns[0].header];
     const dues = columns.map(({ header, part }) => {
       const days = soon.get(`${month}|${header}`);
       return days !== undefined && el('span', `${divided ? `${part}: ` : ''}${dueText(days)}`, `pill sm ${days < 0 ? 'error' : 'urgent'}`);
     });
-    add(divided ? service : columns[0].header, [payPill(pay), !adds && 'no suma', ...dues], sum.value, changeText(sum), () => edit(month, columns[0].header));
+    add(divided ? service : columns[0].header, [payPill(pay), methods.length > 0 && `con ${methods.join(' y ')}`, !adds && 'no suma', ...dues], sum.value, changeText(sum), () => edit(month, columns[0].header));
     if (!divided || sum.value === null) continue;
     const parts = el('span', undefined, 'parts');
     for (const { header, part } of columns) {
@@ -417,6 +427,37 @@ async function run(task, done) {
   }
 }
 
+/* ---------- Con qué se pagó ---------- */
+
+const methodName = (method) => (method === ACCOUNT ? 'Sin tarjeta' : method);
+
+/** Al marcar un pago que puede ir con tarjeta: de eso depende en qué mes se suma. */
+function askMethod(data, month, header, advised, context) {
+  submit = null;
+  const list = el('div', undefined, 'list');
+  const options = [...cardsOf(data), ACCOUNT].sort((a, b) => (b === advised) - (a === advised));
+  for (const method of options) {
+    const item = el('button', undefined, 'item');
+    item.type = 'button';
+    const main = el('span', undefined, 'main');
+    main.append(el('span', methodName(method), 't-row'),
+      el('span', method === ACCOUNT ? 'Se suma a este mes' : 'No se suma acá: ya viene en el resumen', 'quiet'));
+    item.append(main, icon('chevron-right', 'icon chev'));
+    item.addEventListener('click', () => run(async () => { await context.ensure(); await expenses.markPaid(month, header, todayDate(), method); }, () => {
+      context.changed();
+      toast(`${header}: pagado`, { label: 'Deshacer', onClick: async () => {
+        try {
+          await context.ensure();
+          await expenses.markPaid(month, header, null);
+          context.changed();
+        } catch (error) { context.problem(error.message); }
+      } });
+    }));
+    list.append(item);
+  }
+  show('¿Con qué lo pagaste?', [el('span', `${header}, ${title(month).toLowerCase()}`, 'quiet'), list]);
+}
+
 /* ---------- Cargar un mes ---------- */
 
 /** Todos los importes del mes o, con `focus`, solo los de ese servicio, con su vencimiento. */
@@ -431,11 +472,13 @@ function openMonth(month, data, supermarket, context, focus) {
   const discounts = new Map(); // el descuento de cada importe; en el campo de arriba va la factura completa
   const gross = (header) => grossOf(data, month, header);
   const discounted = ([header, input]) => input.value !== written(discountOf(data, month, header) || null);
-  const changedState = ([header, { due, paid }]) => due.value !== (dueDate(data, header, month) ?? '') || paid.checked !== Boolean(payment(header).paid);
+  const changedState = ([header, { due, paid, method }]) => due.value !== (dueDate(data, header, month) ?? '') || paid.checked !== Boolean(payment(header).paid) || (paid.checked && method.value !== methodOf(data, month, header));
   const dirty = () => [...inputs].some(([header, input]) => input.value !== written(gross(header))) || [...states].some(changedState) || [...discounts].some(discounted);
 
   const total = el('b', undefined, 'num');
   const steps = [];
+  // El total ya refleja con qué se dice que se pagó, antes de guardar.
+  const preview = () => ({ ...data, payments: new Map([...data.payments, ...[...states].map(([header, { paid, method }]) => [`${month}|${header}`, { ...payment(header), method: paid.checked ? method.value : '' }])]) });
   const refresh = () => {
     const values = { ...current };
     for (const [header, input] of inputs) {
@@ -449,7 +492,7 @@ function openMonth(month, data, supermarket, context, focus) {
       if (less) less.net.textContent = off > 0 && amount > 0 ? `Pagás ${money.format(amount - off)}` : '';
       values[header] = amount - (off || 0);
     }
-    total.textContent = money.format(totalOf(data, values, market));
+    total.textContent = money.format(totalOf(preview(), month, values, market));
     for (const step of steps) step.disabled = step.dataset.off === 'true' || dirty(); // no se pierde lo escrito
   };
 
@@ -531,11 +574,27 @@ function openMonth(month, data, supermarket, context, focus) {
         paid.checked = Boolean(payment(header).paid);
         const check = el('label', undefined, 'check');
         check.append(paid, payment(header).paid ? `Pagado el ${shortDate(payment(header).paid)}` : 'Pagado');
-        for (const control of [due, paid]) control.addEventListener('input', refresh);
-        states.set(header, { due, paid });
+        // Con qué se pagó: de eso depende si se suma a este mes.
+        const method = el('select', undefined, 'select');
+        method.id = `method-${states.size}`;
+        for (const [value, label] of [['', 'Sin anotar'], [ACCOUNT, methodName(ACCOUNT)], ...cardsOf(data).map((card) => [card, card])]) {
+          const option = el('option', label);
+          option.value = value;
+          method.append(option);
+        }
+        method.value = methodOf(data, month, header);
+        const methodLabel = el('label', 'Con qué');
+        methodLabel.htmlFor = method.id;
+        const methodRow = el('div', undefined, 'amount');
+        methodRow.append(methodLabel, method);
+        const toggle = () => { methodRow.hidden = !paid.checked; refresh(); };
+        paid.addEventListener('input', toggle);
+        for (const control of [due, method]) control.addEventListener('input', refresh);
+        methodRow.hidden = !paid.checked;
+        states.set(header, { due, paid, method });
         const line = el('div', undefined, 'amount');
         line.append(dueLabel, due);
-        group.append(line, check);
+        group.append(line, check, methodRow);
       }
     }
     return group;
@@ -571,10 +630,10 @@ function openMonth(month, data, supermarket, context, focus) {
       if (less && off !== (discountOf(data, month, header) ?? 0)) offs[header] = { discount: off || null };
     }
     const payments = { ...offs };
-    for (const [header, { due, paid }] of [...states].filter(changedState)) {
+    for (const [header, { due, paid, method }] of [...states].filter(changedState)) {
       const before = payment(header);
       const usual = due.value === (dueDate(data, header, month) ?? '');
-      payments[header] = { ...payments[header], due: usual ? before.due : due.value || null, paid: paid.checked ? before.paid ?? todayDate() : null };
+      payments[header] = { ...payments[header], due: usual ? before.due : due.value || null, paid: paid.checked ? before.paid ?? todayDate() : null, method: paid.checked ? method.value : '' };
     }
     if (!Object.keys(changes).length && !Object.keys(payments).length) {
       dialog.close();

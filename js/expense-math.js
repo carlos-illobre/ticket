@@ -121,6 +121,22 @@ export const refundOf = ({ percent, cap }, amount) => (percent > 0 && amount > 0
 /** El descuento anotado ese mes; null si no hay nada anotado. En la grilla va lo que se paga, ya descontado. */
 export const discountOf = (data, month, header) => data.payments?.get(`${month}|${header}`)?.discount ?? null;
 
+/** Con qué se pagó sin usar una tarjeta: sale directo de la cuenta. */
+export const ACCOUNT = 'Cuenta';
+/** Las columnas que son tarjetas de crédito. */
+export const cardsOf = (data) => data.headers.filter((header) => settings(data, header).close);
+/** Con qué se pagó ese mes: una tarjeta, ACCOUNT o '' si no se anotó. */
+export const methodOf = (data, month, header) => data.payments?.get(`${month}|${header}`)?.method ?? '';
+
+/**
+ * Si el importe de ese mes va al total. Lo pagado con tarjeta no, porque ya viene
+ * en su resumen; lo pagado de la cuenta, sí. Sin anotar, lo elegido para el servicio.
+ */
+export function addsIn(data, month, header) {
+  const method = methodOf(data, month, header);
+  return method ? method === ACCOUNT : settings(data, header).adds;
+}
+
 /** El importe de la factura, sin descontar. */
 export function grossOf(data, month, header) {
   const value = data.rows.find((row) => row.month === month)?.values[header];
@@ -157,7 +173,7 @@ export function grid(data, supermarket, today) {
       return [service, sum];
     }));
     const market = supermarket.get(month) ?? null;
-    const total = totalOf(data, values, market);
+    const total = totalOf(data, month, values, market);
     totals.set(month, total);
     const before = totals.get(shiftMonth(month, -1));
     return { month, cells, sums, supermarket: market, total, change: month < today && before > 0 ? total / before - 1 : null };
@@ -165,8 +181,8 @@ export function grid(data, supermarket, today) {
   return result.reverse();
 }
 
-export const totalOf = (data, values, market) => data.headers.reduce(
-  (sum, header) => sum + (settings(data, header).adds ? values[header] || 0 : 0), settings(data, SUPERMARKET).adds ? market ?? 0 : 0);
+export const totalOf = (data, month, values, market) => data.headers.reduce(
+  (sum, header) => sum + (addsIn(data, month, header) ? values[header] || 0 : 0), settings(data, SUPERMARKET).adds ? market ?? 0 : 0);
 
 const DAY = 86_400_000;
 export const shiftDay = (date, days) => new Date(Date.parse(date) + days * DAY).toISOString().slice(0, 10);

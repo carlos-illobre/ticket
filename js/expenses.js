@@ -16,7 +16,7 @@ const CONFIG = { title: 'Servicios', headers: ['Columna', 'Pago', 'Suma al total
 // «Correo» la llena apps-script/facturas.gs, en este orden; la app escribe solo el estado.
 const MAIL = { title: 'Correo', headers: ['ID', 'Fecha', 'De', 'Asunto', 'Texto', 'Estado'] };
 const ACCOUNTS = { title: 'Cuentas', headers: ['Empresa', 'Cuenta', 'Detalle', 'Columna'] };
-const PAYMENTS = { title: 'Pagos', headers: ['Mes', 'Columna', 'Vence', 'Pagado', 'Descuento'] };
+const PAYMENTS = { title: 'Pagos', headers: ['Mes', 'Columna', 'Vence', 'Pagado', 'Descuento', 'Medio'] };
 
 let file; // { id, sheetId, configId, paymentsId, mailId, accountsId }
 let opening;
@@ -144,8 +144,8 @@ const dateOf = (value) => (typeof value === 'number' ? fromSerial(value) : /^\d{
 function parsePayments(table) {
   checkTitles(PAYMENTS, table);
   data.payments = new Map();
-  table.slice(1).forEach(([month, header, due, paid, discount], index) => {
-    if (dateOf(month) && header) data.payments.set(`${dateOf(month).slice(0, 7)}|${header}`, { row: index + 1, due: dateOf(due), paid: dateOf(paid), discount: typeof discount === 'number' ? discount : null });
+  table.slice(1).forEach(([month, header, due, paid, discount, method], index) => {
+    if (dateOf(month) && header) data.payments.set(`${dateOf(month).slice(0, 7)}|${header}`, { row: index + 1, due: dateOf(due), paid: dateOf(paid), discount: typeof discount === 'number' ? discount : null, method: String(method ?? '') });
   });
 }
 
@@ -203,11 +203,11 @@ const writeConfig = (config) => ({ updateCells: {
   ] })),
 } });
 
-/** Vencimientos, pagos y descuentos de un mes: { [título]: { due, paid, discount } }. Lo que no se nombra queda como estaba. */
+/** Vencimientos, pagos y descuentos de un mes: { [título]: { due, paid, discount, method } }. Lo que no se nombra queda como estaba. */
 function writePayments(month, payments) {
   return Object.entries(payments).map(([header, change]) => {
-    const { row, due = null, paid = null, discount = null } = { ...data.payments.get(`${month}|${header}`), ...change };
-    const rows = [{ values: [monthCell(month), textCell(header), dateCell(due), dateCell(paid), discount ? amountCell(discount) : {}] }];
+    const { row, due = null, paid = null, discount = null, method = '' } = { ...data.payments.get(`${month}|${header}`), ...change };
+    const rows = [{ values: [monthCell(month), textCell(header), dateCell(due), dateCell(paid), discount ? amountCell(discount) : {}, method ? textCell(method) : {}] }];
     return row
       ? { updateCells: { start: { sheetId: file.paymentsId, rowIndex: row, columnIndex: 0 }, fields: CELL_FIELDS, rows } }
       : { appendCells: { sheetId: file.paymentsId, fields: CELL_FIELDS, rows } };
@@ -266,9 +266,10 @@ export async function settleMail(question, amount = null) {
   await applyMail();
 }
 
-export async function markPaid(month, header, paid) {
+/** `method`: la tarjeta con la que se pagó, o ACCOUNT. */
+export async function markPaid(month, header, paid, method = '') {
   await load();
-  await update(file.id, writePayments(month, { [header]: { paid } }));
+  await update(file.id, writePayments(month, { [header]: { paid, method } }));
   await load();
 }
 
@@ -330,6 +331,9 @@ export async function saveService(service, parts, before, chosen) {
   const renamed = new Map(next.filter(({ original }) => original).map(({ original, header }) => [original, header]));
   for (const { row, column } of data.accounts.values()) {
     if (renamed.has(column) && renamed.get(column) !== column) requests.push({ updateCells: { start: { sheetId: file.accountsId, rowIndex: row, columnIndex: 3 }, fields: 'userEnteredValue', rows: [{ values: [textCell(renamed.get(column))] }] } });
+  }
+  for (const { row, method } of data.payments.values()) {
+    if (renamed.has(method) && renamed.get(method) !== method) requests.push({ updateCells: { start: { sheetId: file.paymentsId, rowIndex: row, columnIndex: 5 }, fields: 'userEnteredValue', rows: [{ values: [textCell(renamed.get(method))] }] } });
   }
   const gone = [];
   for (const [key, { row }] of data.payments) {

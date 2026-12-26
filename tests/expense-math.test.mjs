@@ -99,3 +99,11 @@ test('con tasa, elige lo más barato en plata de hoy', () => {
   assert.deepEqual([big.via, big.card.due, big.gain], ['', '2027-02-09', 2912.62]);
   assert.deepEqual([ask(5000).via, ask(5000).gain], ['Otra app', 500]);
 });
+
+test('lo pagado con tarjeta no se suma ese mes; lo pagado de la cuenta, sí', () => {
+  const data = { headers: ['Agua', 'Gas', 'Visa'], rows: [{ month: '2027-01', values: { Agua: 100, Gas: 10, Visa: 1000 } }, { month: '2027-02', values: { Agua: 100, Gas: 10, Visa: 1110 } }],
+    config: new Map([['Agua', { pay: 'card', adds: true }], ['Gas', { pay: 'card', adds: false }], ['Visa', { close: 20, day: 5 }]]),
+    payments: new Map([['2027-01|Agua', { method: 'Visa' }], ['2027-01|Gas', { method: 'Cuenta' }]]) };
+  const [february, january] = math.grid(data, new Map(), '2027-02');
+  assert.deepEqual([january.total, february.total], [1010, 1210]);
+});
