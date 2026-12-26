@@ -6,6 +6,11 @@ import { readTicket, validDate } from './gemini.js';
 import * as google from './google.js';
 import { startSample, stopSample } from './login.js';
 import { knownNames, monthly } from './stats.js';
+import { closing, renderInvestments, renderReport } from './invest-view.js';
+import { swapsToPrice } from './invest-math.js';
+import * as investments from './investments.js';
+import { grid } from './expense-math.js';
+import { hyperliquid, loadQuotes, pastPrices } from './quotes.js';
 import * as settings from './settings.js';
 import * as store from './store.js';
 import { renderProduct, renderSummary, selectMonth } from './summary-view.js';
@@ -436,6 +441,10 @@ function leave() {
   inside = false;
   store.reset();
   expenses.reset();
+  investments.reset();
+  market = null;
+  investError = '';
+  investAt = 0;
   files.reset();
   expensesError = '';
   expensesAt = 0;
@@ -449,7 +458,7 @@ function leave() {
   showScan();
   showError('');
   $('key-input').value = '';
-  for (const id of ['summary', 'gastos', 'ticket-detail', 'due', 'toasts', 'product-body', 'expense-body', 'expense-foot']) $(id).replaceChildren();
+  for (const id of ['summary', 'gastos', 'inversiones', 'informe', 'invest-body', 'ticket-detail', 'due', 'toasts', 'product-body', 'expense-body', 'expense-foot']) $(id).replaceChildren();
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   if (location.hash) history.replaceState(null, '', location.pathname);
 }
@@ -524,6 +533,55 @@ async function refreshExpenses() {
   renderData();
 }
 
+/* ---------- Inversiones ---------- */
+
+let investError = '';
+let investAt = 0;
+let market = null; // { quotes, live }
+
+async function refreshInvestments() {
+  investAt = Date.now();
+  try {
+    // Los avisos llegan a la hoja «Correo», que está en Gastos.
+    const [quotes] = await Promise.all([loadQuotes(), investments.load(), expenses.data ? null : expenses.load()]);
+    const added = await investments.applyMail();
+    if (added) toast(added === 1 ? 'Se sumó 1 movimiento de tu email' : `Se sumaron ${added} movimientos de tu email`);
+    quotes.past = await pastPrices(swapsToPrice(investments.data.movements));
+    const live = [];
+    const address = investments.data.addresses.get(investments.LIVE);
+    if (address) {
+      try { live.push({ name: investments.LIVE, at: '', live: true, assets: await hyperliquid(address) }); } catch { quotes.failed = [...new Set([...quotes.failed, investments.LIVE])]; }
+    }
+    market = { quotes, live };
+    // El 31 de diciembre el cierre se guarda solo, una vez y con todos los precios a la vista.
+    const today = new Date().toLocaleDateString('sv');
+    if (today.endsWith('-12-31') && !quotes.failed.length && !investments.data.closes.some(({ at }) => at === today)) {
+      const rows = closing(investments.data, market);
+      if (rows.length) await investments.saveClose(today, rows);
+    }
+    investError = '';
+  } catch (error) {
+    investAt = 0;
+    investError = error instanceof google.AuthError ? '' : error.message;
+  }
+  renderData();
+}
+
+/** Cuánto se gastó por mes, en promedio, en los últimos tres meses completos con gastos. */
+function averageExpense() {
+  if (!expenses.data || !store.data) return null;
+  const month = new Date().toLocaleDateString('sv').slice(0, 7);
+  const supermarket = new Map(monthly(store.data, Infinity).map((row) => [row.month, row.total]));
+  const full = grid(expenses.data, supermarket, month).filter((row) => row.month < month && row.total > 0).slice(0, 3);
+  return full.length ? { months: full.length, average: full.reduce((sum, { total }) => sum + total, 0) / full.length } : null;
+}
+
+const investContext = () => ({
+  ...market, ensure, problem: showProblem, expenses: averageExpense(),
+  // Al cambiar una dirección hay que volver a consultarla.
+  changed: () => { renderData(); refreshInvestments(); },
+});
+
 function showAccount() {
   $('account-email').textContent = google.email();
   $('sheet-link').hidden = !store.url();
@@ -545,9 +603,10 @@ function renderData() {
   showDue();
   const { view, id } = place();
   if (view === 'escanear') return;
-  const container = $({ super: 'summary', ticket: 'ticket-detail', gastos: 'gastos' }[view]);
-  const problem = loadError || (view === 'gastos' ? expensesError : '');
-  if (!store.data || (view === 'gastos' && !expenses.data)) {
+  const container = $({ super: 'summary', ticket: 'ticket-detail', gastos: 'gastos', inversiones: 'inversiones', informe: 'informe' }[view]);
+  const invests = view === 'inversiones' || view === 'informe';
+  const problem = invests ? investError : loadError || (view === 'gastos' ? expensesError : '');
+  if (invests ? !investments.data || !market : !store.data || (view === 'gastos' && !expenses.data)) {
     container.replaceChildren(connecting || (google.signedIn() && !problem)
       ? empty('refresh-cw', 'Cargando…')
       : problem
@@ -559,7 +618,9 @@ function renderData() {
   else if (view === 'gastos') {
     const supermarket = new Map(monthly(store.data, Infinity).filter(({ total }) => total > 0).map(({ month, total }) => [month, total]));
     renderExpenses(container, expenses.data, supermarket, expenseContext);
-  } else renderTicket(container, id);
+  } else if (view === 'inversiones') renderInvestments(container, investments.data, investContext());
+  else if (view === 'informe') renderReport(container, investments.data, investContext(), Number(id) || 0);
+  else renderTicket(container, id);
 }
 
 const expenseContext = {
@@ -582,6 +643,7 @@ function showDue() {
 async function retry() {
   await connect();
   if (location.hash === '#gastos' && google.signedIn()) await refreshExpenses();
+  if (['inversiones', 'informe'].includes(place().view) && google.signedIn()) await refreshInvestments();
 }
 
 /** Un ticket guardado, completo. */
@@ -606,7 +668,7 @@ function openProduct(key, name) {
 /* ---------- Navegación ---------- */
 
 // Supermercado (el resumen con los tickets), leer un ticket, un ticket guardado y los gastos.
-const VIEWS = ['super', 'escanear', 'ticket', 'gastos'];
+const VIEWS = ['super', 'escanear', 'ticket', 'gastos', 'inversiones', 'informe'];
 
 /** La vista según la dirección. Las viejas (#resumen, #tickets) llevan a Supermercado. */
 function place() {
@@ -620,19 +682,20 @@ function route() {
   const { view: active } = place();
   for (const id of VIEWS) $(id).hidden = id !== active;
   for (const link of $('nav').children) {
-    if (link.dataset.view === (active === 'gastos' ? 'gastos' : 'super')) link.setAttribute('aria-current', 'page');
+    if (link.dataset.view === ({ gastos: 'gastos', inversiones: 'inversiones', informe: 'inversiones' }[active] ?? 'super')) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   window.scrollTo(0, 0);
   renderData();
   if (active !== 'escanear' && google.signedIn() && !connecting && Date.now() - loadedAt > 60_000) refresh();
   if (active === 'gastos' && google.signedIn() && Date.now() - expensesAt > 60_000) refreshExpenses();
+  if (['inversiones', 'informe'].includes(active) && google.signedIn() && !connecting && Date.now() - investAt > 60_000) refreshInvestments();
 }
 window.addEventListener('hashchange', route);
 $('nav').addEventListener('click', (event) => {
   // Si ya había entrado, este clic alcanza para renovar el permiso.
   const view = event.target.closest('a')?.dataset.view;
-  if (view && google.email() && !google.signedIn() && (!store.data || (view === 'gastos' && !expenses.data))) retry();
+  if (view && google.email() && !google.signedIn() && (!store.data || (view === 'gastos' && !expenses.data) || (view === 'inversiones' && !investments.data))) retry();
 });
 
 /* ---------- Estado de la página ---------- */

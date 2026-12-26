@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- La tarea, en una línea: sacarle una foto a un ticket, guardarlo y ver en qué se va la plata. -->
   <!-- La página solo puede conectarse con las API de Google (Gemini, Drive y Sheets): protege la API key y la cuenta. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; font-src 'self'; img-src 'self' blob: data:; frame-src https://accounts.google.com/gsi/; connect-src https://generativelanguage.googleapis.com https://accounts.google.com/gsi/ https://www.googleapis.com https://sheets.googleapis.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; font-src 'self'; img-src 'self' blob: data:; frame-src https://accounts.google.com/gsi/; connect-src https://dolarapi.com https://api.argentinadatos.com https://data912.com https://data-api.binance.vision https://api.hyperliquid.xyz https://generativelanguage.googleapis.com https://accounts.google.com/gsi/ https://www.googleapis.com https://sheets.googleapis.com; base-uri 'none'; form-action 'none'">
   <title>Lector de tickets</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🧾%3C/text%3E%3C/svg%3E">
   <script src="kit/theme.js"></script>
@@ -19,6 +19,7 @@
     <nav id="nav" aria-label="Secciones" hidden>
       <a href="#" data-view="super"><i class="icon" data-icon="shopping-cart"></i><span>Supermercado</span></a>
       <a href="#gastos" data-view="gastos"><i class="icon" data-icon="wallet"></i><span>Gastos</span><b id="due-count" class="count" aria-label="por vencer" hidden></b></a>
+      <a href="#inversiones" data-view="inversiones"><i class="icon" data-icon="trending-up"></i><span>Inversiones</span></a>
     </nav>
     <button id="theme" type="button" class="theme-btn" aria-label="Modo oscuro" aria-pressed="false">
       <span class="theme-ico sun"><i class="icon" data-icon="sun"></i></span>
@@ -112,6 +113,8 @@
     <section id="result" class="ticket" aria-label="Contenido del ticket" aria-live="polite" hidden></section>
     </div>
     <section id="gastos" class="stack" aria-label="Gastos del mes" hidden></section>
+    <section id="inversiones" class="stack" aria-label="Inversiones" hidden></section>
+    <section id="informe" class="stack" aria-label="Informe" hidden></section>
     <div id="ticket" hidden>
       <a href="#" class="btn btn-plain sm back"><i class="icon-s" data-icon="arrow-left"></i><span>Supermercado</span></a>
       <div id="ticket-detail"></div>
@@ -168,6 +171,18 @@
       <div id="expense-body" class="dialog-body"></div>
       <div id="expense-error" class="notice error" role="alert" hidden><i class="icon" data-icon="circle-alert"></i><span id="expense-error-text" class="grow"></span></div>
       <div id="expense-foot" class="dialog-foot"></div>
+    </form>
+  </dialog>
+
+  <dialog id="invest" class="dialog" aria-labelledby="invest-title">
+    <form id="invest-form" novalidate>
+      <div class="dialog-head">
+        <div class="titles"><h2 id="invest-title"></h2></div>
+        <button type="button" class="close-x" aria-label="Cerrar"><i class="icon" data-icon="x"></i></button>
+      </div>
+      <div id="invest-body" class="dialog-body"></div>
+      <div id="invest-error" class="notice error" role="alert" hidden><i class="icon" data-icon="circle-alert"></i><span id="invest-error-text" class="grow"></span></div>
+      <div id="invest-foot" class="dialog-foot"></div>
     </form>
   </dialog>
 

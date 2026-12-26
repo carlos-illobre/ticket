@@ -220,6 +220,12 @@ const writeStates = (states) => states.map(({ row, state }) => ({ updateCells: {
   start: { sheetId: file.mailId, rowIndex: row, columnIndex: 4 }, fields: 'userEnteredValue', rows: [{ values: [{}, textCell(state)] }],
 } }));
 
+/** Da por leídos emails que no son facturas. */
+export async function closeMail(rows, state) {
+  await update(file.id, writeStates(rows.map((row) => ({ row, state }))));
+  await load();
+}
+
 function writeAccount({ company, account, detail }, column) {
   const rows = [{ values: [textCell(company), textCell(account), textCell(detail), textCell(column)] }];
   const row = data.accounts.get(accountKey({ company, account }))?.row;
