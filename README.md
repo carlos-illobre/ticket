@@ -27,6 +27,8 @@ App web que lee la foto de un ticket de supermercado con Gemini, lo guarda en un
 
 Para entrar hace falta un ID de cliente de Google en `js/config.js`. El paso a paso está en **[docs/google-cloud.md](docs/google-cloud.md)**.
 
+Para que las facturas de servicios se carguen solas desde el email: **[docs/facturas-por-email.md](docs/facturas-por-email.md)**.
+
 ## Publicación
 
 GitHub Pages sirve la raíz de la rama `main`. Se activa una sola vez en **Settings → Pages → Deploy from a branch → `main` / `(root)`**. Después, cada push a `main` se publica solo.

@@ -3,6 +3,7 @@
 // titulada «Metrogas · Depto 1». Otras dos hojas guardan cómo se paga cada
 // columna y los vencimientos; en esas, el orden de las columnas es fijo.
 import { joinHeader, isReserved, monthId, parseAmount, parseMonth, PAY, services, settings, splitHeader, SUPERMARKET } from './expense-math.js';
+import { accountKey, keptState, planMail } from './mail.js';
 import { ensureTabs, fromSerial, HEADER_FIELDS, headerCell, SHEETS, sheetUrl, spreadsheet, toSerial, update } from './files.js';
 import { api, AuthError } from './google.js';
 import { normalize } from './stats.js';
@@ -10,12 +11,15 @@ import { normalize } from './stats.js';
 const TAB = 'Gastos';
 const MONTH = 'Mes';
 const CONFIG = { title: 'Servicios', headers: ['Columna', 'Pago', 'Suma al total', 'Vence el día'] };
+// «Correo» la llena apps-script/facturas.gs, en este orden; la app escribe solo el estado.
+const MAIL = { title: 'Correo', headers: ['ID', 'Fecha', 'De', 'Asunto', 'Texto', 'Estado'] };
+const ACCOUNTS = { title: 'Cuentas', headers: ['Empresa', 'Cuenta', 'Detalle', 'Columna'] };
 const PAYMENTS = { title: 'Pagos', headers: ['Mes', 'Columna', 'Vence', 'Pagado'] };
 
-let file; // { id, sheetId, configId, paymentsId }
+let file; // { id, sheetId, configId, paymentsId, mailId, accountsId }
 let opening;
 let turn = 0; // cambia al salir: lo que estaba en camino era de otra cuenta
-export let data = null; // { headers, rows: [{ month, values }], config, payments, issues }
+export let data = null; // { headers, rows: [{ month, values }], config, payments, accounts, mail, issues }
 let places = null; // dónde está cada cosa en la hoja: { width, month, columns, rows }
 
 export const url = () => (file ? sheetUrl(file.id) : null);
@@ -30,8 +34,8 @@ export function reset() {
 
 async function open() {
   const id = await spreadsheet('Gastos', 'lector-de-tickets-gastos');
-  const tabs = await ensureTabs(id, [{ title: TAB, headers: [MONTH], grid: { frozenColumnCount: 1 } }, CONFIG, PAYMENTS]);
-  return { id, sheetId: tabs[TAB], configId: tabs[CONFIG.title], paymentsId: tabs[PAYMENTS.title] };
+  const tabs = await ensureTabs(id, [{ title: TAB, headers: [MONTH], grid: { frozenColumnCount: 1 } }, CONFIG, PAYMENTS, MAIL, ACCOUNTS]);
+  return { id, sheetId: tabs[TAB], configId: tabs[CONFIG.title], paymentsId: tabs[PAYMENTS.title], mailId: tabs[MAIL.title], accountsId: tabs[ACCOUNTS.title] };
 }
 
 export async function load() {
@@ -46,7 +50,7 @@ export async function load() {
   }
   let response;
   try {
-    const ranges = [TAB, CONFIG.title, PAYMENTS.title].map((title) => `ranges=${encodeURIComponent(`'${title}'`)}`).join('&');
+    const ranges = [TAB, CONFIG, PAYMENTS, MAIL, ACCOUNTS].map((tab) => tab.title ?? tab).map((title) => `ranges=${encodeURIComponent(`'${title}'`)}`).join('&');
     response = await api(`${SHEETS}/${file.id}/values:batchGet?${ranges}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`);
   } catch (error) {
     check();
@@ -54,10 +58,12 @@ export async function load() {
     throw error;
   }
   check();
-  const [amounts, config, payments] = response.valueRanges.map(({ values }) => values ?? []);
+  const [amounts, config, payments, mail, accounts] = response.valueRanges.map(({ values }) => values ?? []);
   parse(amounts);
   parseConfig(config);
   parsePayments(payments);
+  parseMail(mail);
+  parseAccounts(accounts);
   return data;
 }
 
@@ -124,6 +130,21 @@ function parsePayments(table) {
   });
 }
 
+function parseMail(table) {
+  checkTitles(MAIL, table);
+  data.mail = table.slice(1).map(([id, date, from, subject, text, state], index) => (
+    { row: index + 1, id, date, from: String(from ?? ''), subject: String(subject ?? ''), text: String(text ?? ''), state: String(state ?? '') }))
+    .filter(({ id }) => id);
+}
+
+function parseAccounts(table) {
+  checkTitles(ACCOUNTS, table);
+  data.accounts = new Map();
+  table.slice(1).forEach(([company, account, detail, column], index) => {
+    if (company && account) data.accounts.set(accountKey({ company, account }), { row: index + 1, detail: String(detail ?? ''), column: String(column ?? '') });
+  });
+}
+
 const amountCell = (value) => (value === null ? {} : { userEnteredValue: { numberValue: value }, userEnteredFormat: { numberFormat: { type: 'CURRENCY', pattern: '"$"#,##0.00' } } });
 const monthCell = (month) => ({ userEnteredValue: { numberValue: toSerial(`${month}-01`) }, userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'mmmm yyyy' } } });
 const CELL_FIELDS = 'userEnteredValue,userEnteredFormat.numberFormat';
@@ -169,6 +190,49 @@ function writePayments(month, payments) {
       ? { updateCells: { start: { sheetId: file.paymentsId, rowIndex: row, columnIndex: 0 }, fields: CELL_FIELDS, rows } }
       : { appendCells: { sheetId: file.paymentsId, fields: CELL_FIELDS, rows } };
   });
+}
+
+/** Un email resuelto queda con su estado y sin el texto, que ya no hace falta. */
+const writeStates = (states) => states.map(({ row, state }) => ({ updateCells: {
+  start: { sheetId: file.mailId, rowIndex: row, columnIndex: 4 }, fields: 'userEnteredValue', rows: [{ values: [{}, textCell(state)] }],
+} }));
+
+function writeAccount({ company, account, detail }, column) {
+  const rows = [{ values: [textCell(company), textCell(account), textCell(detail), textCell(column)] }];
+  const row = data.accounts.get(accountKey({ company, account }))?.row;
+  return row
+    ? { updateCells: { start: { sheetId: file.accountsId, rowIndex: row, columnIndex: 0 }, fields: 'userEnteredValue', rows } }
+    : { appendCells: { sheetId: file.accountsId, fields: 'userEnteredValue', rows } };
+}
+
+/** Carga las facturas que llegaron por email y no dejan dudas. Devuelve cuántos importes sumó. */
+export async function applyMail() {
+  const { write, states } = planMail(data);
+  if (!states.length) return 0;
+  const requests = [...write].flatMap(([month, { values, payments }]) => [
+    ...(Object.keys(values).length ? writeMonth(month, values, places) : []), ...writePayments(month, payments)]);
+  await update(file.id, [...requests, ...writeStates(states)]);
+  await load();
+  return [...write.values()].reduce((total, { values }) => total + Object.keys(values).length, 0);
+}
+
+/** Recuerda a qué columna va una cuenta (o que no se paga) y carga lo que estaba esperando. */
+export async function assignAccount(invoice, column) {
+  await load();
+  await update(file.id, [writeAccount(invoice, column)]);
+  await load();
+  return applyMail();
+}
+
+/** Cierra una pregunta. Con `amount`, además reemplaza el importe que había. */
+export async function settleMail(question, amount = null) {
+  const { type, rows, month, column, due } = question;
+  const state = amount !== null ? 'Cargado' : type === 'conflict' ? keptState(question) : 'Descartado';
+  await load();
+  const requests = amount === null ? [] : [...writeMonth(month, { [column]: amount }, places),
+    ...writePayments(month, { [column]: { due, paid: data.payments.get(`${month}|${column}`)?.paid ?? null } })];
+  await update(file.id, [...requests, ...writeStates(rows.map((row) => ({ row, state })))]);
+  await load();
 }
 
 export async function markPaid(month, header, paid) {
@@ -223,6 +287,9 @@ export async function saveService(service, parts, before, { pay, adds }) {
     ...next.map(({ header, day }) => [header, { pay, adds, day }]),
   ])));
   const renamed = new Map(next.filter(({ original }) => original).map(({ original, header }) => [original, header]));
+  for (const { row, column } of data.accounts.values()) {
+    if (renamed.has(column) && renamed.get(column) !== column) requests.push({ updateCells: { start: { sheetId: file.accountsId, rowIndex: row, columnIndex: 3 }, fields: 'userEnteredValue', rows: [{ values: [textCell(renamed.get(column))] }] } });
+  }
   const gone = [];
   for (const [key, { row }] of data.payments) {
     const header = key.slice(8);

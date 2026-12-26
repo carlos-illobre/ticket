@@ -4,6 +4,7 @@ import {
   dueDate, dueSoon, grid, isReserved, parseAmount, parseTable, PAY, previousAmount, SEPARATOR, services, settings, SUPERMARKET, totalOf,
 } from './expense-math.js';
 import * as expenses from './expenses.js';
+import { likelyColumns, missingMail, NOWHERE, planMail } from './mail.js';
 import { shiftMonth } from './stats.js';
 import { monthBars } from './summary-view.js';
 
@@ -78,6 +79,68 @@ export function dueCard(data, context) {
   return node;
 }
 
+/** Lo que llegó por email y necesita una decisión, y lo que se esperaba y no llegó. */
+function mailCards(data, context) {
+  const { ask } = planMail(data);
+  const missing = missingMail(data, todayDate());
+  const cards = [];
+  if (ask.length) {
+    const list = el('section', undefined, 'list mail');
+    list.setAttribute('aria-label', 'Facturas que llegaron por email');
+    for (const question of ask) {
+      const item = el('div', undefined, 'item');
+      const main = el('div', undefined, 'main');
+      const actions = el('div', undefined, 'wrap mail-actions');
+      const act = async (task, message) => {
+        const controls = [...item.querySelectorAll('button, select')];
+        for (const node of controls) node.disabled = true;
+        try {
+          await context.ensure();
+          await task();
+          context.changed();
+          toast(message);
+        } catch (error) {
+          for (const node of controls) node.disabled = false;
+          context.problem(error.message);
+        }
+      };
+      const { company, detail, amount, due } = question;
+      const facts = amount !== undefined && `$ ${money.format(amount)} · vence el ${shortDate(due)}`;
+      if (question.type === 'account') {
+        main.append(el('span', `${company}: ${detail || question.account}`, 't-row'), el('span', `Llegó por email. ${facts}`, 'quiet'));
+        const select = el('select', undefined, 'select');
+        select.setAttribute('aria-label', `Columna para ${company}, ${detail}`);
+        for (const [value, label] of [['', '¿Dónde va?'], ...data.headers.map((header) => [header, header]), [NOWHERE, 'No la pago']]) {
+          const option = el('option', label);
+          option.value = value;
+          select.append(option);
+        }
+        // Se propone solo si hay una única columna posible; con varias, elige la persona.
+        const like = likelyColumns(data.headers, company);
+        if (like.length === 1) [select.value] = like;
+        const save = button('Guardar', 'check', 'btn-soft', () => act(() => expenses.assignAccount(question, select.value),
+          select.value === NOWHERE ? 'No se va a cargar' : `${select.value}: cargado`));
+        const refresh = () => { save.disabled = !select.value; };
+        select.addEventListener('change', refresh);
+        refresh();
+        actions.append(select, save);
+      } else if (question.type === 'conflict') {
+        main.append(el('span', question.column, 't-row'), el('span', `El email dice ${facts}. Tenés cargado $ ${money.format(question.current)}.`, 'quiet'));
+        actions.append(button('Usar el del email', 'check', 'btn-soft', () => act(() => expenses.settleMail(question, amount), `${question.column}: actualizado`)),
+          button('Dejar el mío', 'x', 'btn-plain', () => act(() => expenses.settleMail(question), 'Quedó como estaba')));
+      } else {
+        main.append(el('span', `No pude leer un email de ${company}`, 't-row'), el('span', `«${question.subject}». Cargala a mano.`, 'quiet'));
+        actions.append(button('Listo', 'check', 'btn-soft', () => act(() => expenses.settleMail(question), 'Descartado')));
+      }
+      item.append(main, actions);
+      list.append(item);
+    }
+    cards.push(list);
+  }
+  if (missing.length) cards.push(notice('urgent', 'mail', `Todavía no llegó la factura de ${missing.join(', ')}.`));
+  return cards;
+}
+
 /**
  * Dibuja la sección. `supermarket` es un Map de mes → total de tickets;
  * `context` trae { ensure, changed, problem, openSummary }.
@@ -98,9 +161,10 @@ export function renderExpenses(container, data, supermarket, context) {
 
   const issues = data.issues.length > 0 && notice('urgent', 'triangle-alert', `Hay datos de tu planilla que no se están sumando: ${data.issues.slice(0, 3).join('; ')}${data.issues.length > 3 ? ` y ${data.issues.length - 3} más` : ''}.`);
   const due = dueCard(data, context);
+  const mail = mailCards(data, context);
   if (document.body.classList.contains('phone')) {
     const redraw = () => renderExpenses(container, data, supermarket, context);
-    container.replaceChildren(...[head, issues, due, ...monthCards(data, supermarket, { edit, redraw, openSummary: context.openSummary })].filter(Boolean));
+    container.replaceChildren(...[head, issues, due, ...mail, ...monthCards(data, supermarket, { edit, redraw, openSummary: context.openSummary })].filter(Boolean));
     return;
   }
 
@@ -181,7 +245,7 @@ export function renderExpenses(container, data, supermarket, context) {
     showAll = true;
     renderExpenses(container, data, supermarket, context);
   });
-  container.replaceChildren(...[head, issues, due, wrap, more].filter(Boolean));
+  container.replaceChildren(...[head, issues, due, ...mail, wrap, more].filter(Boolean));
   wrap.scrollLeft = scrolled;
 }
 

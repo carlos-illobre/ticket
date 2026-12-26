@@ -459,6 +459,8 @@ async function refreshExpenses() {
   expensesAt = Date.now(); // no se pide dos veces a la vez
   try {
     await expenses.load();
+    const added = await expenses.applyMail();
+    if (added) toast(added === 1 ? 'Se cargó 1 factura de tu email' : `Se cargaron ${added} facturas de tu email`);
     expensesError = '';
   } catch (error) {
     expensesAt = 0;
