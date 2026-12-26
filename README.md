@@ -18,19 +18,13 @@ App web que lee la foto de un ticket de supermercado con Gemini, lo guarda en un
 - La API key se guarda en el `localStorage` del navegador, una por cuenta. No la escribas nunca en el código: el repositorio es público.
 - En la capa gratuita, Google puede usar las imágenes y las respuestas para mejorar sus productos.
 - El estilo sale de `kit/` (letras, colores, modo oscuro y componentes, copiado de la skill pancake-mockup); lo propio de la app está en `styles.css`.
-- Los tickets se guardan en la planilla «Lector de tickets», en el Drive de la cuenta con la que se entra. Tiene dos hojas, **Tickets** y **Artículos**. Se puede editar a mano, sumar columnas y reordenarlas, pero no cambiar los títulos de las que trae.
+- Los tickets se guardan en la planilla «Tickets», dentro de la carpeta «Lector de tickets» del Drive de la cuenta con la que se entra. La carpeta y la planilla se pueden renombrar o mover. Tiene dos hojas, **Tickets** y **Artículos**. Se puede editar a mano, sumar columnas y reordenarlas, pero no cambiar los títulos de las que trae.
 - El permiso que se pide (`drive.file`) alcanza solo a los archivos que creó la app, no al resto del Drive.
 - Las fotos no se guardan: se descartan al guardar el ticket.
 
-## Acceso con Google (una sola vez)
+## Instalación
 
-Para entrar hace falta un ID de cliente de OAuth en `js/config.js`.
-
-1. En [Google Cloud](https://console.cloud.google.com/projectcreate) creá un proyecto.
-2. Activá la [API de Google Sheets](https://console.cloud.google.com/apis/library/sheets.googleapis.com) y la [API de Google Drive](https://console.cloud.google.com/apis/library/drive.googleapis.com).
-3. En [Google Auth Platform](https://console.cloud.google.com/auth/overview) completá los datos de la app, con público **External**. En **Audience**, tocá **Publish app**.
-4. En [Clients](https://console.cloud.google.com/auth/clients) creá un cliente de tipo **Web application**, con `https://carlos-illobre.github.io` en **Authorized JavaScript origins**.
-5. Copiá el **Client ID** en `js/config.js`. Es público; el *client secret* no se usa.
+Para entrar hace falta un ID de cliente de Google en `js/config.js`. El paso a paso está en **[docs/google-cloud.md](docs/google-cloud.md)**.
 
 ## Publicación
 

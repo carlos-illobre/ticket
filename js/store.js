@@ -6,7 +6,9 @@ import { normalize } from './stats.js';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
-const MARK = { app: 'lector-de-tickets' };
+// Marcas que solo ve esta app: así encuentra sus archivos aunque les cambien el nombre.
+const SHEET_MARK = 'lector-de-tickets';
+const FOLDER_MARK = 'lector-de-tickets-carpeta';
 
 const TICKETS = {
   title: 'Tickets',
@@ -77,13 +79,43 @@ export async function load() {
   return data;
 }
 
-async function open() {
-  const query = encodeURIComponent(`appProperties has { key='app' and value='${MARK.app}' } and trashed=false`);
-  const { files } = await api(`${DRIVE}?q=${query}&orderBy=createdTime&pageSize=1&fields=files(id)`);
-  const id = files[0]?.id ?? (await api(`${DRIVE}?fields=id`, {
+const find = async (mark) => (await api(`${DRIVE}?q=${encodeURIComponent(`appProperties has { key='app' and value='${mark}' } and trashed=false`)}&orderBy=createdTime&pageSize=1&fields=files(id,parents,appProperties)`)).files[0];
+
+/** La carpeta de la app en el Drive; la crea si no está. */
+async function folder() {
+  const found = await find(FOLDER_MARK) ?? await api(`${DRIVE}?fields=id`, {
     method: 'POST',
-    body: { name: 'Lector de tickets', mimeType: 'application/vnd.google-apps.spreadsheet', appProperties: MARK },
-  })).id;
+    body: { name: 'Lector de tickets', mimeType: 'application/vnd.google-apps.folder', appProperties: { app: FOLDER_MARK } },
+  });
+  return found.id;
+}
+
+async function findOrCreate() {
+  const found = await find(SHEET_MARK);
+  if (!found) {
+    const parent = await folder();
+    return (await api(`${DRIVE}?fields=id`, {
+      method: 'POST',
+      body: { name: 'Tickets', mimeType: 'application/vnd.google-apps.spreadsheet', parents: [parent], appProperties: { app: SHEET_MARK, carpeta: parent } },
+    })).id;
+  }
+  // Las primeras planillas quedaban sueltas: se mudan una sola vez. Si después
+  // la persona la lleva a otro lado, se queda donde la puso.
+  if (!found.appProperties?.carpeta) {
+    try {
+      const parent = await folder();
+      const from = found.parents?.length ? `&removeParents=${found.parents.join(',')}` : '';
+      await api(`${DRIVE}/${found.id}?addParents=${parent}${from}&fields=id`, { method: 'PATCH', body: { appProperties: { carpeta: parent } } });
+    } catch (error) {
+      if (error instanceof AuthError) throw error;
+      console.warn('No se pudo mudar la planilla a su carpeta; se reintenta la próxima vez.', error);
+    }
+  }
+  return found.id;
+}
+
+async function open() {
+  const id = await findOrCreate();
 
   const { sheets } = await api(`${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
   const found = Object.fromEntries(sheets.map(({ properties }) => [properties.title, properties.sheetId]));
