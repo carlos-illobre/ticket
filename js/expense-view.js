@@ -275,7 +275,9 @@ export function renderExpenses(container, data, supermarket, context) {
   for (const { month, cells, sums, supermarket: market, total, change } of showAll ? rows : rows.slice(0, FIRST)) {
     const line = body.insertRow();
     const name = th(undefined, { scope: 'row' }, 'month');
-    const open = el('button', title(month), 'link');
+    // Abreviado, para que la columna sea angosta: «Dic», y abajo el año.
+    const open = el('button', `${title(month).slice(0, 3)} ${month.slice(0, 4)}`, 'link');
+    open.setAttribute('aria-label', title(month));
     open.type = 'button';
     open.addEventListener('click', () => edit(month));
     name.append(open);
