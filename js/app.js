@@ -1,6 +1,6 @@
 import { $, button, el, empty, icon, isEmpty, money, monthName, notice, shortDate, toast } from './dom.js';
 import * as expenses from './expenses.js';
-import { renderExpenses } from './expense-view.js';
+import { countDue, dueCard, renderExpenses } from './expense-view.js';
 import * as files from './files.js';
 import { readTicket, validDate } from './gemini.js';
 import * as google from './google.js';
@@ -342,6 +342,7 @@ function connect() {
       }
       enter();
       await refresh();
+      refreshExpenses(); // para avisar los vencimientos
       if (scan && !scan.id && !scan.saving) saveScan();
     } catch (error) {
       if (inside) showProblem(error.message);
@@ -393,7 +394,7 @@ function leave() {
   showScan();
   showError('');
   $('key-input').value = '';
-  for (const id of ['resumen', 'gastos', 'tickets', 'toasts', 'product-body', 'expense-body', 'expense-foot']) $(id).replaceChildren();
+  for (const id of ['resumen', 'gastos', 'tickets', 'due', 'toasts', 'product-body', 'expense-body', 'expense-foot']) $(id).replaceChildren();
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   if (location.hash) history.replaceState(null, '', location.pathname);
 }
@@ -455,11 +456,12 @@ let expensesError = '';
 let expensesAt = 0;
 
 async function refreshExpenses() {
+  expensesAt = Date.now(); // no se pide dos veces a la vez
   try {
     await expenses.load();
     expensesError = '';
-    expensesAt = Date.now();
   } catch (error) {
+    expensesAt = 0;
     expensesError = error instanceof google.AuthError ? '' : error.message;
   }
   renderData();
@@ -474,6 +476,7 @@ function showAccount() {
 $('account-out').addEventListener('click', () => {
   google.signOut();
   leave();
+  $('due-count').hidden = true;
   showLogin();
   window.scrollTo(0, 0);
 });
@@ -482,6 +485,7 @@ $('account-out').addEventListener('click', () => {
 
 function renderData() {
   if (!inside) return;
+  showDue();
   const [view, id] = location.hash.slice(1).split('/');
   if (!VIEWS.slice(1).includes(view)) return;
   const container = $(view);
@@ -497,12 +501,23 @@ function renderData() {
   if (view === 'resumen') renderSummary(container, store.data, { openProduct, scan: () => { location.hash = ''; } });
   else if (view === 'gastos') {
     const supermarket = new Map(monthly(store.data, Infinity).filter(({ total }) => total > 0).map(({ month, total }) => [month, total]));
-    renderExpenses(container, expenses.data, supermarket, {
-      ensure,
-      changed: () => { expensesAt = Date.now(); renderData(); },
-      openSummary: (month) => { selectMonth(month); location.hash = '#resumen'; },
-    });
+    renderExpenses(container, expenses.data, supermarket, expenseContext);
   } else renderTickets(container, id);
+}
+
+const expenseContext = {
+  ensure,
+  changed: () => { expensesAt = Date.now(); renderData(); },
+  problem: showProblem,
+  openSummary: (month) => { selectMonth(month); location.hash = '#resumen'; },
+};
+
+/** Los vencimientos, también al abrir la app y como número en el menú. */
+function showDue() {
+  const count = expenses.data ? countDue(expenses.data) : 0;
+  $('due-count').textContent = count || '';
+  $('due-count').hidden = !count;
+  $('due').replaceChildren(...(count ? [dueCard(expenses.data, expenseContext)] : []));
 }
 
 /** Entra si hace falta y vuelve a traer lo que muestra la sección. */
@@ -622,7 +637,10 @@ window.MockPalette.mount($('palettes'));
 
 // El kit agranda lo que se toca con body.phone.
 const narrow = window.matchMedia('(max-width: 760px)');
-const showSize = () => document.body.classList.toggle('phone', narrow.matches);
+const showSize = () => {
+  document.body.classList.toggle('phone', narrow.matches);
+  renderData(); // los gastos se arman distinto en cada tamaño
+};
 narrow.addEventListener('change', showSize);
 showSize();
 
@@ -654,5 +672,5 @@ google.prepare().catch(() => {}); // si falla, se reintenta al entrar
 google.onAccountChange(() => location.reload());
 if (google.signedIn() && google.email()) {
   enter();
-  refresh();
+  refresh().then(refreshExpenses);
 } else showLogin();

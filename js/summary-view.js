@@ -29,12 +29,11 @@ function heading(title, extra) {
 }
 
 /** Barras de gasto por mes; tocar una elige el mes. */
-function monthBars(data, pick) {
-  const rows = stats.monthly(data);
+export function monthBars(rows, current, pick) {
   const top = Math.max(...rows.map(({ total }) => total), 1);
   const node = el('div', undefined, 'bars');
   for (const row of rows) {
-    const selected = row.month === month;
+    const selected = row.month === current;
     const bar = el('button', undefined, 'bar');
     bar.type = 'button';
     bar.setAttribute('aria-pressed', String(selected));
@@ -133,7 +132,7 @@ export function renderSummary(container, data, { openProduct, scan }) {
     hero.append(versus);
   }
   hero.append(el('span', `${plural(tickets, 'ticket', 'tickets')} · ${pesos(average)} en promedio`, 'quiet'));
-  const spending = card('spending', null, hero, months.length > 1 && monthBars(data, pick));
+  const spending = card('spending', null, hero, months.length > 1 && monthBars(stats.monthly(data), month, pick));
 
   // Más comprados
   const ranked = stats.products(data, month, order);

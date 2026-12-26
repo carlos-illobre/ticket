@@ -19,7 +19,7 @@
     <nav id="nav" aria-label="Secciones" hidden>
       <a href="#" data-view="escanear"><i class="icon" data-icon="scan-text"></i><span>Escanear</span></a>
       <a href="#resumen" data-view="resumen"><i class="icon" data-icon="chart-column"></i><span>Resumen</span></a>
-      <a href="#gastos" data-view="gastos"><i class="icon" data-icon="wallet"></i><span>Gastos</span></a>
+      <a href="#gastos" data-view="gastos"><i class="icon" data-icon="wallet"></i><span>Gastos</span><b id="due-count" class="count" aria-label="por vencer" hidden></b></a>
       <a href="#tickets" data-view="tickets"><i class="icon" data-icon="receipt"></i><span>Tickets</span></a>
     </nav>
     <button id="theme" type="button" class="theme-btn" aria-label="Modo oscuro" aria-pressed="false">
@@ -71,6 +71,7 @@
 
     <div id="escanear" hidden>
     <div id="capture" class="stack">
+      <div id="due"></div>
       <div id="key-missing" class="notice urgent" hidden>
         <i class="icon" data-icon="key-round"></i>
         <span class="grow">Falta tu API key de Gemini</span>

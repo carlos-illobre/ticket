@@ -150,8 +150,19 @@ body.phone .expense-head .btn { flex: 1; }
 .expenses .cell { cursor: pointer; }
 .expenses .cell:hover { background: var(--sunken); }
 .expenses .under { display: block; }
-.expenses td .pill { margin-top: 2px; }
+.expenses td .pill { display: flex; width: fit-content; margin: 2px 0 0 auto; }
 .expenses .link { white-space: nowrap; }
+.expenses .apart { color: var(--text-2); }
+.expenses .marks { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 4px; letter-spacing: 0; text-transform: none; }
+.expenses .group .marks { justify-content: center; }
+.due { border-color: var(--urgent); }
+#due:empty { display: none; }
+#nav a { position: relative; }
+#nav .count { min-width: 20px; height: 20px; padding: 0 6px; font-size: 12px; }
+body.phone #nav .count { position: absolute; top: 4px; left: calc(50% + 8px); box-shadow: 0 0 0 2px var(--surface); }
+.day { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.day .input { width: 58px; }
+.check { min-height: 32px; }
 .dialog form { display: flex; flex-direction: column; min-height: 0; max-height: inherit; }
 #expense-form > .notice { margin: 0 var(--s6) var(--s3); }
 #expense-form .month-picker { justify-content: space-between; }

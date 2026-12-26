@@ -98,11 +98,23 @@ export function parseTable(text, year) {
   return { headers: headers.map(({ header }) => header), rows, ignored: [...new Set(ignored)], problems };
 }
 
+/** Cómo se paga un servicio. */
+export const PAY = {
+  auto: 'Automático', // se debita solo de la tarjeta
+  card: 'Tarjeta', // se paga a mano, y se puede con tarjeta
+  manual: 'Manual',
+};
+
+/** Lo elegido para una columna. Sin elegir: se paga a mano y suma; el supermercado no, porque viene en la tarjeta. */
+export const settings = (data, header) => data.config?.get(header) ?? { pay: 'manual', adds: header !== SUPERMARKET, day: null };
+
 /**
  * Las filas de la grilla, de la más nueva a la más vieja. Entran los meses con
- * algún gasto cargado, los que tienen tickets y el mes en curso.
+ * algún gasto cargado, los que tienen tickets y el mes en curso. Al total van
+ * solo las columnas que suman: las otras ya están en el resumen de la tarjeta.
  */
-export function grid({ headers, rows }, supermarket, today) {
+export function grid(data, supermarket, today) {
+  const { headers, rows } = data;
   const byMonth = new Map(rows.map((row) => [row.month, row.values]));
   const months = [...new Set([...byMonth.keys(), ...supermarket.keys(), today])].sort();
   const last = {}; // el último importe de cada columna: hay servicios que no vienen todos los meses
@@ -116,12 +128,49 @@ export function grid({ headers, rows }, supermarket, today) {
       return [header, cell];
     }));
     const market = supermarket.get(month) ?? null;
-    const total = headers.reduce((sum, header) => sum + (values[header] ?? 0), market ?? 0);
+    const total = totalOf(data, values, market);
     totals.set(month, total);
     const before = totals.get(shiftMonth(month, -1));
     return { month, cells, supermarket: market, total, change: month < today && before > 0 ? total / before - 1 : null };
   });
   return result.reverse();
+}
+
+export const totalOf = (data, values, market) => data.headers.reduce(
+  (sum, header) => sum + (settings(data, header).adds ? values[header] || 0 : 0), settings(data, SUPERMARKET).adds ? market ?? 0 : 0);
+
+const DAY = 86_400_000;
+export const shiftDay = (date, days) => new Date(Date.parse(date) + days * DAY).toISOString().slice(0, 10);
+
+/** El vencimiento de un mes: la fecha cargada o, si no, el día habitual (el 31 cae en el último día del mes). */
+export function dueDate(data, header, month) {
+  const own = data.payments?.get(`${month}|${header}`)?.due;
+  if (own) return own;
+  const { day } = settings(data, header);
+  if (!day) return null;
+  const last = Number(shiftDay(`${shiftMonth(month, 1)}-01`, -1).slice(8));
+  return `${month}-${String(Math.min(day, last)).padStart(2, '0')}`;
+}
+
+const OVERDUE = 10; // días que un vencido sigue a la vista
+
+/** Lo que hay que pagar a mano y vence hoy, mañana o venció hace poco. */
+export function dueSoon(data, today) {
+  const month = today.slice(0, 7);
+  const months = new Set([shiftMonth(month, -1), month, shiftMonth(month, 1), ...[...(data.payments?.keys() ?? [])].map((key) => key.slice(0, 7))]);
+  const result = [];
+  for (const header of data.headers) {
+    const { pay } = settings(data, header);
+    if (pay === 'auto') continue;
+    for (const which of months) {
+      const due = dueDate(data, header, which);
+      if (!due || data.payments?.get(`${which}|${header}`)?.paid) continue;
+      if (due < shiftDay(today, -OVERDUE) || due > shiftDay(today, 1)) continue;
+      const amount = data.rows.find((row) => row.month === which)?.values[header] ?? null;
+      result.push({ header, month: which, due, pay, amount, days: (Date.parse(due) - Date.parse(today)) / DAY });
+    }
+  }
+  return result.sort((a, b) => a.due.localeCompare(b.due) || a.header.localeCompare(b.header));
 }
 
 /** El último importe de una columna antes de un mes. */
