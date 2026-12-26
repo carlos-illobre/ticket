@@ -189,16 +189,23 @@ export function renderExpenses(container, data, supermarket, context) {
       top.append(titled(service, columns[0].header, { scope: 'col', ...span }, 'r start'));
       continue;
     }
-    top.append(titled(service, columns[0].header, { scope: 'colgroup', colspan: columns.length }, 'group start'));
+    top.append(titled(service, columns[0].header, { scope: 'colgroup', colspan: columns.length + (columns.length > 1 ? 1 : 0) }, 'group start'));
     columns.forEach(({ part }, index) => bottom.append(th(part || '–', { scope: 'col' }, `r part${index ? '' : ' start'}`)));
+    if (columns.length > 1) bottom.append(th('Total', { scope: 'col' }, 'r part'));
   }
   top.append(titled(SUPERMARKET, SUPERMARKET, { scope: 'col', ...span }, 'r start'));
 
   const soon = new Map(dueSoon(data, todayDate()).map((item) => [`${item.month}|${item.header}`, item.days]));
   const starts = new Set(groups.map(({ columns }) => columns[0].header));
   const body = table.createTBody();
-  const ordered = groups.flatMap(({ columns }) => columns.map(({ header }) => header));
-  for (const { month, cells, supermarket: market, total, change } of showAll ? rows : rows.slice(0, FIRST)) {
+  const compare = (value, previous) => {
+    if (value === null || !(previous > 0)) return null;
+    const difference = value / previous - 1;
+    const mark = el('span', Math.abs(difference) < 0.0005 ? 'igual' : percent.format(difference), 'quieter under');
+    mark.dataset.tip = `Antes: ${money.format(previous)}`;
+    return mark;
+  };
+  for (const { month, cells, sums, supermarket: market, total, change } of showAll ? rows : rows.slice(0, FIRST)) {
     const line = body.insertRow();
     const name = th(undefined, { scope: 'row' }, 'month');
     const open = el('button', title(month), 'link');
@@ -210,20 +217,21 @@ export function renderExpenses(container, data, supermarket, context) {
     if (month === today()) sum.append(el('span', 'en curso', 'quieter under'));
     else if (change !== null) sum.append(changePill(change));
     line.append(name, sum);
-    for (const header of ordered) {
-      const { value, previous } = cells[header];
-      const cell = el('td', undefined, `r cell${starts.has(header) ? ' start' : ''}${settings(data, header).adds ? '' : ' apart'}`);
-      cell.append(el('span', value === null ? '–' : money.format(value), 'num'));
-      if (value !== null && previous > 0) {
-        const difference = value / previous - 1;
-        const text = Math.abs(difference) < 0.0005 ? 'igual' : percent.format(difference);
-        const mark = el('span', text, 'quieter under');
-        mark.dataset.tip = `Antes: ${money.format(previous)}`;
-        cell.append(mark);
+    for (const { service, columns } of groups) {
+      for (const { header } of columns) {
+        const { value, previous } = cells[header];
+        const cell = el('td', undefined, `r cell${starts.has(header) ? ' start' : ''}${settings(data, header).adds ? '' : ' apart'}`);
+        cell.append(...[el('span', value === null ? '–' : money.format(value), 'num'), compare(value, previous)].filter(Boolean));
+        const days = soon.get(`${month}|${header}`);
+        if (days !== undefined) cell.append(el('span', dueText(days), `pill sm ${days < 0 ? 'error' : 'urgent'}`));
+        cell.addEventListener('click', () => edit(month, header));
+        line.append(cell);
       }
-      const days = soon.get(`${month}|${header}`);
-      if (days !== undefined) cell.append(el('span', dueText(days), `pill sm ${days < 0 ? 'error' : 'urgent'}`));
-      cell.addEventListener('click', () => edit(month, header));
+      if (columns.length < 2) continue;
+      const { value, previous } = sums[service];
+      const cell = el('td', undefined, `r cell${settings(data, columns[0].header).adds ? '' : ' apart'}`);
+      cell.append(...[el('b', value === null ? '–' : money.format(value), 'num'), compare(value, previous)].filter(Boolean));
+      cell.addEventListener('click', () => edit(month, columns[0].header));
       line.append(cell);
     }
     const marketCell = el('td', undefined, `r start${settings(data, SUPERMARKET).adds ? '' : ' apart'}`);
@@ -253,7 +261,7 @@ export function renderExpenses(container, data, supermarket, context) {
 function monthCards(data, supermarket, { edit, redraw, openSummary }) {
   const rows = grid(data, supermarket, today()); // del más nuevo al más viejo
   const at = Math.max(0, rows.findIndex(({ month }) => month === shown));
-  const { month, cells, supermarket: market, total, change } = rows[at];
+  const { month, cells, sums, supermarket: market, total, change } = rows[at];
   const pick = (value) => { shown = value; redraw(); };
   const step = (label, name, target) => {
     const node = el('button', undefined, 'btn btn-soft btn-icon');
@@ -299,13 +307,29 @@ function monthCards(data, supermarket, { edit, redraw, openSummary }) {
     item.addEventListener('click', onClick);
     list.append(item);
   };
-  for (const header of services(data.headers).flatMap(({ columns }) => columns.map((column) => column.header))) {
-    const { value, previous } = cells[header];
-    const { pay, adds } = settings(data, header);
-    const days = soon.get(`${month}|${header}`);
-    const difference = value !== null && previous > 0 ? value / previous - 1 : null;
-    add(header, [payPill(pay), !adds && 'no suma', days !== undefined && el('span', dueText(days), `pill sm ${days < 0 ? 'error' : 'urgent'}`)],
-      value, difference === null ? '' : Math.abs(difference) < 0.0005 ? 'igual' : percent.format(difference), () => edit(month, header));
+  const changeText = ({ value, previous }) => {
+    if (value === null || !(previous > 0)) return '';
+    const difference = value / previous - 1;
+    return Math.abs(difference) < 0.0005 ? 'igual' : percent.format(difference);
+  };
+  for (const { service, columns } of services(data.headers)) {
+    const { pay, adds } = settings(data, columns[0].header);
+    const divided = columns.length > 1;
+    const sum = divided ? sums[service] : cells[columns[0].header];
+    const dues = columns.map(({ header, part }) => {
+      const days = soon.get(`${month}|${header}`);
+      return days !== undefined && el('span', `${divided ? `${part}: ` : ''}${dueText(days)}`, `pill sm ${days < 0 ? 'error' : 'urgent'}`);
+    });
+    add(divided ? service : columns[0].header, [payPill(pay), !adds && 'no suma', ...dues], sum.value, changeText(sum), () => edit(month, columns[0].header));
+    if (!divided || sum.value === null) continue;
+    const parts = el('span', undefined, 'parts');
+    for (const { header, part } of columns) {
+      const { value } = cells[header];
+      const row = el('span');
+      row.append(el('span', part || '–'), el('span', value === null ? '–' : money.format(value), 'num'));
+      parts.append(row);
+    }
+    list.lastChild.append(parts);
   }
   add(SUPERMARKET, [settings(data, SUPERMARKET).adds ? 'De tus tickets' : 'De tus tickets · no suma'], market, '', () => openSummary(month));
   return [picker, card, list];

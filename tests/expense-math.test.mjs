@@ -32,6 +32,8 @@ test('la grilla suma lo que corresponde y compara con el último importe cargado
   const [march, february] = math.grid(data, new Map([['2026-02', 115]]), '2026-03');
   assert.deepEqual([february.total, february.change], [130, 0]);
   assert.deepEqual(march.cells.ABL, { value: 120, previous: 100 });
+  assert.deepEqual(february.sums.Metrogas, { value: 15, previous: 30 });
+  assert.equal(march.sums.Metrogas.value, null);
   assert.equal(march.change, null); // el mes en curso no está completo
   assert.deepEqual(math.services(data.headers).map(({ service, columns }) => [service, columns.length]), [['ABL', 1], ['Metrogas', 2]]);
 });

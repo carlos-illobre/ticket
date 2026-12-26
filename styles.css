@@ -155,6 +155,10 @@ body.phone .expense-head .btn { flex: 1; }
 .expenses .apart { color: var(--text-2); }
 .expenses .marks { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 4px; letter-spacing: 0; text-transform: none; }
 .expenses .group .marks { justify-content: center; }
+.list .parts { flex: 1 0 100%; display: grid; gap: 4px; padding-left: var(--s3); border-left: 2px solid var(--rule); font-size: 14px; font-weight: 600; color: var(--text-2); }
+.parts > span { display: flex; justify-content: space-between; }
+.item:has(> .parts) { flex-wrap: wrap; }
+.item:has(> .parts) .main { flex: 1 1 0; }
 .due { border-color: var(--urgent); }
 .mail .item { flex-wrap: wrap; }
 .mail .main { flex-basis: 260px; }

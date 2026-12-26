@@ -117,6 +117,8 @@ export function grid(data, supermarket, today) {
   const { headers, rows } = data;
   const byMonth = new Map(rows.map((row) => [row.month, row.values]));
   const months = [...new Set([...byMonth.keys(), ...supermarket.keys(), today])].sort();
+  const divided = services(headers).filter(({ columns }) => columns.length > 1);
+  const lastSum = {};
   const last = {}; // el último importe de cada columna: hay servicios que no vienen todos los meses
   const totals = new Map();
   const result = months.map((month) => {
@@ -127,11 +129,19 @@ export function grid(data, supermarket, today) {
       if (value !== null) last[header] = value;
       return [header, cell];
     }));
+    // El total de cada servicio con varios importes.
+    const sums = Object.fromEntries(divided.map(({ service, columns }) => {
+      const present = columns.map(({ header }) => values[header] ?? null).filter((value) => value !== null);
+      const value = present.length ? present.reduce((sum, amount) => sum + amount, 0) : null;
+      const sum = { value, previous: lastSum[service] ?? null };
+      if (value !== null) lastSum[service] = value;
+      return [service, sum];
+    }));
     const market = supermarket.get(month) ?? null;
     const total = totalOf(data, values, market);
     totals.set(month, total);
     const before = totals.get(shiftMonth(month, -1));
-    return { month, cells, supermarket: market, total, change: month < today && before > 0 ? total / before - 1 : null };
+    return { month, cells, sums, supermarket: market, total, change: month < today && before > 0 ? total / before - 1 : null };
   });
   return result.reverse();
 }
