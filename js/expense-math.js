@@ -323,8 +323,3 @@ export function dormant(data, today) {
     months(columns, () => true) && !months(columns, (month) => month >= since))).map(({ service }) => service));
 }
 
-/** El último importe de una columna antes de un mes. */
-export function previousAmount(rows, header, month) {
-  return rows.filter((row) => row.month < month && (row.values[header] ?? null) !== null)
-    .sort((a, b) => b.month.localeCompare(a.month))[0]?.values[header] ?? null;
-}

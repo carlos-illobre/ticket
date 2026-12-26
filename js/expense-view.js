@@ -1,7 +1,7 @@
 // La grilla de gastos del mes y los formularios para cargarla.
 import { $, button, el, empty, icon, isEmpty, money, monthName, notice, percent, shortDate, toast, whole } from './dom.js';
 import {
-  ACCOUNT, addsIn, advise, breakdown, cardsOf, discountOf, dormant, dueDate, dueSoon, grid, grossOf, groupsOf, isReserved, methodOf, parseAmount, parseTable, PAY, previousAmount, refundOf, SEPARATOR, services, settings, SUPERMARKET, toPay, totalOf, YIELD,
+  ACCOUNT, addsIn, advise, breakdown, cardsOf, discountOf, dormant, dueDate, dueSoon, grid, grossOf, groupsOf, isReserved, methodOf, parseAmount, parseTable, PAY, refundOf, SEPARATOR, services, settings, SUPERMARKET, toPay, totalOf, YIELD,
 } from './expense-math.js';
 import * as expenses from './expenses.js';
 import { likelyColumns, missingMail, NOWHERE, planMail } from './mail.js';
@@ -446,6 +446,8 @@ const dialog = $('expense');
 
 function show(heading, body, ...foot) {
   $('expense-title').textContent = heading;
+  dialog.querySelector('.dialog-head .month-picker')?.remove();
+  dialog.classList.remove('lg');
   $('expense-error').hidden = true;
   $('expense-body').replaceChildren(...body.filter(Boolean));
   $('expense-foot').replaceChildren(...foot.filter(Boolean));
@@ -589,6 +591,7 @@ function openMonth(month, data, supermarket, context, focus) {
   const dirty = () => [...inputs].some(([header, input]) => input.value !== written(gross(header))) || [...states].some(changedState) || [...discounts].some(discounted);
 
   const total = el('b', undefined, 'num');
+  const own = el('b', undefined, 'num'); // lo que se paga de este servicio
   const steps = [];
   // El total ya refleja con qué se dice que se pagó, antes de guardar.
   const preview = () => ({ ...data, payments: new Map([...data.payments, ...[...states].map(([header, { paid, method }]) => [`${month}|${header}`, { ...payment(header), method: paid.checked ? method.value : '' }])]) });
@@ -605,6 +608,7 @@ function openMonth(month, data, supermarket, context, focus) {
       if (less) less.net.textContent = off > 0 && amount > 0 ? `Pagás ${money.format(amount - off)}` : '';
       values[header] = amount - (off || 0);
     }
+    own.textContent = money.format([...inputs.keys()].reduce((sum, header) => sum + (values[header] || 0), 0));
     total.textContent = money.format(totalOf(preview(), month, values, market));
     for (const step of steps) step.disabled = step.dataset.off === 'true' || dirty(); // no se pierde lo escrito
   };
@@ -623,95 +627,116 @@ function openMonth(month, data, supermarket, context, focus) {
   picker.append(step('Mes anterior', 'chevron-left', shiftMonth(month, -1), false), el('span', title(month), 't-section'),
     step('Mes siguiente', 'chevron-right', shiftMonth(month, 1), month >= shiftMonth(today(), 1)));
 
-  const fields = groups.map(({ service, columns }) => {
+  const amountInput = (header, id) => {
+    const input = el('input', undefined, 'input num');
+    input.id = `amount-${id}`;
+    input.inputMode = 'decimal';
+    input.autocomplete = 'off';
+    input.value = written(gross(header));
+    input.addEventListener('input', refresh);
+    input.addEventListener('change', () => {
+      const amount = parseAmount(input.value);
+      if (!Number.isNaN(amount)) input.value = written(amount);
+      refresh();
+    });
+    inputs.set(header, input);
+    return input;
+  };
+  const discountInput = (header) => {
+    const noted = discountOf(data, month, header);
+    const less = el('input', undefined, 'input num');
+    less.id = `discount-${discounts.size}`;
+    less.inputMode = 'decimal';
+    less.autocomplete = 'off';
+    less.value = written(noted || null);
+    // Lo que ya estaba cargado no se cambia solo.
+    less.touched = noted !== null || !isEmpty(current[header]);
+    less.addEventListener('input', () => { less.touched = true; refresh(); });
+    less.net = el('span', '', 'quieter net');
+    discounts.set(header, less);
+    return less;
+  };
+  const labelFor = (text, control, className) => {
+    const label = el('label', text, className);
+    label.htmlFor = control.id;
+    return label;
+  };
+
+  /** Un importe con todo lo suyo: en la computadora es un renglón de una tabla; en el celular, un bloque. */
+  const bill = ({ header, part }) => {
+    const rule = settings(data, header);
+    const name = part || groups[0].service;
+    const node = el('div', undefined, `bill${rule.pay === 'auto' ? ' auto' : ''}`);
+    node.setAttribute('role', 'group');
+    node.setAttribute('aria-label', name);
+    const cell = (caption, control, className = '', ...more) => {
+      const box = el('div', undefined, `cell ${className}`);
+      box.append(labelFor(caption, control, 'cap'), control, ...more);
+      control.setAttribute('aria-label', `${caption}, ${name}`);
+      return box;
+    };
+    const less = discountInput(header);
+    node.append(el('b', name, 'bill-name'), cell('Importe', amountInput(header, inputs.size)), cell(rule.percent ? `Reintegro ${rule.percent}%` : 'Descuento', less, 'less', less.net));
+    if (rule.pay === 'auto') return node;
+
+    const due = el('input', undefined, 'input');
+    due.type = 'date';
+    due.id = `due-${states.size}`;
+    due.value = dueDate(data, header, month) ?? '';
+    const paid = el('input');
+    paid.type = 'checkbox';
+    paid.id = `paid-${states.size}`;
+    paid.checked = Boolean(payment(header).paid);
+    const check = el('label', undefined, 'check');
+    check.append(paid, el('span', 'Pagado', 'check-text'));
+    if (payment(header).paid) check.dataset.tip = `Pagado el ${shortDate(payment(header).paid)}`;
+    // Con qué se pagó: de eso depende si se suma a este mes.
+    const method = el('select', undefined, 'select');
+    method.id = `method-${states.size}`;
+    method.setAttribute('aria-label', `Con qué se pagó, ${name}`);
+    for (const [value, text] of [['', '¿Con qué?'], [ACCOUNT, methodName(ACCOUNT)], ...cardsOf(data).map((card) => [card, card])]) {
+      const option = el('option', text);
+      option.value = value;
+      method.append(option);
+    }
+    method.value = methodOf(data, month, header);
+    method.hidden = !paid.checked;
+    paid.addEventListener('input', () => { method.hidden = !paid.checked; refresh(); });
+    for (const control of [due, method]) control.addEventListener('input', refresh);
+    states.set(header, { due, paid, method });
+    const last = el('div', undefined, 'cell paid');
+    last.append(labelFor('Pagado', paid, 'cap'), check, method);
+    node.append(cell('Vence', due), last);
+    return node;
+  };
+
+  /** Todos los servicios del mes: solo los importes, y el reintegro de los que lo tienen. */
+  const short = ({ service, columns }) => {
     const single = columns.length === 1 && !columns[0].part;
     const group = el(single ? 'div' : 'fieldset', undefined, 'service');
     if (!single) group.append(el('legend', service));
     for (const { header, part } of columns) {
+      const input = amountInput(header, inputs.size);
       const row = el('div', undefined, 'amount');
-      const label = el('label', single ? service : part || 'Sin nombre');
-      const input = el('input', undefined, 'input num');
-      input.id = `amount-${inputs.size}`;
-      label.htmlFor = input.id;
-      input.inputMode = 'decimal';
-      input.autocomplete = 'off';
-      input.value = written(gross(header));
-      input.addEventListener('input', refresh);
-      input.addEventListener('change', () => {
-        const amount = parseAmount(input.value);
-        if (!Number.isNaN(amount)) input.value = written(amount);
-        refresh();
-      });
-      inputs.set(header, input);
-      row.append(label, input);
-      const rule = settings(data, header);
-      const before = previousAmount(data.rows, header, month);
-      // Con reintegro, el importe anterior puede estar ya descontado: repetirlo restaría dos veces.
-      if (before !== null && !rule.percent) {
-        const repeat = el('button', `Repetir ${money.format(before)}`, 'link repeat');
-        repeat.type = 'button';
-        repeat.setAttribute('aria-label', `Repetir ${money.format(before)} en ${header}`);
-        repeat.addEventListener('click', () => { input.value = written(before); refresh(); });
-        row.append(repeat);
-      }
+      row.append(labelFor(single ? service : part || 'Sin nombre', input), input);
       group.append(row);
-      const noted = discountOf(data, month, header);
-      if (focus || rule.percent || noted) {
-        const less = el('input', undefined, 'input num');
-        less.id = `discount-${discounts.size}`;
-        less.inputMode = 'decimal';
-        less.autocomplete = 'off';
-        less.value = written(noted || null);
-        // Lo que ya estaba cargado no se cambia solo.
-        less.touched = noted !== null || !isEmpty(current[header]);
-        less.addEventListener('input', () => { less.touched = true; refresh(); });
-        const text = el('label', rule.percent ? `Reintegro (${rule.percent}%)` : 'Descuento');
-        text.htmlFor = less.id;
-        less.net = el('span', '', 'quiet repeat');
-        const line = el('div', undefined, 'amount less');
-        line.append(text, less, less.net);
-        discounts.set(header, less);
-        group.append(line);
-      }
-      const { pay } = rule;
-      if (focus && pay === 'auto') group.append(el('span', 'Se debita solo de la tarjeta.', 'quiet'));
-      else if (focus) {
-        const due = el('input', undefined, 'input');
-        due.type = 'date';
-        due.id = `due-${states.size}`;
-        due.value = dueDate(data, header, month) ?? '';
-        const dueLabel = el('label', 'Vence');
-        dueLabel.htmlFor = due.id;
-        const paid = el('input');
-        paid.type = 'checkbox';
-        paid.checked = Boolean(payment(header).paid);
-        const check = el('label', undefined, 'check');
-        check.append(paid, payment(header).paid ? `Pagado el ${shortDate(payment(header).paid)}` : 'Pagado');
-        // Con qué se pagó: de eso depende si se suma a este mes.
-        const method = el('select', undefined, 'select');
-        method.id = `method-${states.size}`;
-        for (const [value, label] of [['', 'Sin anotar'], [ACCOUNT, methodName(ACCOUNT)], ...cardsOf(data).map((card) => [card, card])]) {
-          const option = el('option', label);
-          option.value = value;
-          method.append(option);
-        }
-        method.value = methodOf(data, month, header);
-        const methodLabel = el('label', 'Con qué');
-        methodLabel.htmlFor = method.id;
-        const methodRow = el('div', undefined, 'amount');
-        methodRow.append(methodLabel, method);
-        const toggle = () => { methodRow.hidden = !paid.checked; refresh(); };
-        paid.addEventListener('input', toggle);
-        for (const control of [due, method]) control.addEventListener('input', refresh);
-        methodRow.hidden = !paid.checked;
-        states.set(header, { due, paid, method });
-        const line = el('div', undefined, 'amount');
-        line.append(dueLabel, due);
-        group.append(line, check, methodRow);
-      }
+      const rule = settings(data, header);
+      if (!rule.percent && !discountOf(data, month, header)) continue;
+      const less = discountInput(header);
+      const line = el('div', undefined, 'amount less');
+      line.append(labelFor(rule.percent ? `Reintegro (${rule.percent}%)` : 'Descuento', less), less, less.net);
+      group.append(line);
     }
     return group;
-  });
+  };
+
+  const fields = el('div', undefined, focus ? 'bills' : 'month-fields');
+  if (focus) {
+    const { columns } = groups[0];
+    fields.classList.toggle('single', columns.length === 1);
+    fields.append(...columns.map(bill));
+    if (settings(data, focus).pay === 'auto') fields.append(el('span', 'Se debita solo de la tarjeta.', 'quiet'));
+  } else fields.append(...groups.map(short));
 
   const sums = el('div', undefined, 'amounts');
   const line = (label, value) => {
@@ -719,7 +744,9 @@ function openMonth(month, data, supermarket, context, focus) {
     node.append(el('span', label), value);
     return node;
   };
-  sums.append(line(settings(data, SUPERMARKET).adds ? 'Supermercado, de tus tickets' : 'Supermercado (no suma)', el('span', money.format(market ?? 0), 'num')), line('Total del mes', total));
+  if (focus && groups[0].columns.length > 1) sums.append(line(`Total ${groups[0].service}`, own));
+  if (!focus) sums.append(line(settings(data, SUPERMARKET).adds ? 'Supermercado, de tus tickets' : 'Supermercado (no suma)', el('span', money.format(market ?? 0), 'num')));
+  sums.append(line('Total del mes', total));
 
   submit = () => {
     const changes = {};
@@ -757,7 +784,9 @@ function openMonth(month, data, supermarket, context, focus) {
       toast(`${title(month)} guardado`);
     });
   };
-  show(focus ? groups[0].service : 'Cargar mes', [picker, ...fields, sums], el('span', undefined, 'spacer'), primary('Guardar'));
+  show(focus ? groups[0].service : 'Importes', [fields, sums], el('span', undefined, 'spacer'), primary('Guardar'));
+  dialog.querySelector('.dialog-head .titles').after(picker);
+  dialog.classList.toggle('lg', !focus || settings(data, focus).pay !== 'auto');
   refresh();
   if (focus) {
     inputs.get(focus)?.focus();

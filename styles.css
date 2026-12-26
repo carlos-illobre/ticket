@@ -206,7 +206,50 @@ body.phone #nav .count { position: absolute; top: 4px; left: calc(50% + 8px); bo
 .check { min-height: 32px; }
 .dialog form { display: flex; flex-direction: column; min-height: 0; max-height: inherit; }
 #expense-form > .notice { margin: 0 var(--s6) var(--s3); }
-#expense-form .month-picker { justify-content: space-between; }
+/* El mes va en la cabecera, al lado del nombre */
+#expense .dialog-head { align-items: center; padding-bottom: var(--s2); }
+#expense .month-picker { flex: none; gap: var(--s1); margin: 0; }
+#expense .month-picker .btn { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+#expense .month-picker .t-section { min-width: 128px; text-align: center; font-size: 15px; }
+#expense .amounts { padding-top: var(--s3); border-top: 1px solid var(--rule); }
+/* Un servicio: un renglón por importe, con los títulos solo en el primero */
+.bills { display: grid; gap: var(--s2); }
+.bill { display: grid; grid-template-columns: minmax(56px, 1fr) 122px 112px 162px 168px; gap: var(--s2) var(--s3); align-items: start; }
+.bill.auto { grid-template-columns: minmax(64px, 1fr) 132px 132px; }
+.bills.single .bill { grid-template-columns: 1fr 1fr 162px 168px; }
+.bills.single .bill.auto { grid-template-columns: 1fr 1fr; }
+.bills.single .bill-name { display: none; }
+.bill-name { align-self: start; line-height: 40px; overflow-wrap: anywhere; }
+.bill:first-child .bill-name { padding-top: 20px; }
+.bill .cell { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; }
+.bill .input[type=date] { min-width: 0; padding: 0 10px; }
+.bill .cap { font-size: 12px; line-height: 18px; font-weight: 600; color: var(--text-2); }
+.bill:not(:first-child) .cap { display: none; }
+.bill .net { text-align: right; }
+.bill .net:empty { display: none; }
+.bill .paid { grid-template-columns: 24px minmax(0, 1fr); column-gap: var(--s2); }
+.bill .paid .cap { grid-column: 1 / -1; }
+.bill .check { min-height: 40px; }
+.bill .check-text { display: none; }
+.bill .select { padding: 0 var(--s2); }
+body.phone .bill, body.phone .bills.single .bill { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body.phone .bill:not(:first-child) { padding-top: var(--s2); border-top: 1px solid var(--rule); }
+body.phone .bill .bill-name, body.phone .bill:first-child .bill-name { padding: 0; line-height: 32px; }
+body.phone .bill.auto .bill-name { grid-column: 1 / -1; }
+body.phone .bill .cap { display: block; }
+body.phone .bill .paid { display: contents; }
+body.phone .bill .paid .cap { display: none; }
+body.phone .bill .check { grid-area: 1 / 2; justify-self: end; min-height: 32px; }
+body.phone .bills.single .check { grid-area: auto; place-self: end start; min-height: 40px; }
+body.phone .bill .check-text { display: inline; }
+body.phone #expense .dialog-head h2 { font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.phone #expense .month-picker { gap: 0; }
+body.phone #expense .month-picker .t-section { min-width: 116px; font-size: 14px; }
+body.phone .bill .paid .select { align-self: end; }
+/* Todos los servicios: en dos columnas si entran */
+.month-fields { columns: 2; column-gap: var(--s8); }
+.month-fields > .service { break-inside: avoid; margin-bottom: var(--s3); }
+body.phone .month-fields { columns: 1; }
 .service { margin: 0; padding: 0; border: 0; display: grid; gap: var(--s2); min-width: 0; }
 .service legend { padding: 0 0 var(--s2); font-weight: 700; }
 fieldset.service .amount { padding-left: var(--s4); border-left: 2px solid var(--rule); }
