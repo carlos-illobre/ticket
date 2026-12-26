@@ -144,6 +144,35 @@ export function grossOf(data, month, header) {
 }
 
 /**
+ * De dónde sale el total de un mes: { added, apart }, cada uno con renglones
+ * { service, value, parts: [{ header, part, value, discount }], method }, de mayor a menor.
+ * `method` es la tarjeta con que se pagó lo que quedó aparte, o '' si el servicio no suma.
+ */
+export function breakdown(data, month, values, market) {
+  const added = [];
+  const apart = [];
+  const put = (list, service, method, part) => {
+    let line = list.find((other) => other.service === service && other.method === method);
+    if (!line) list.push(line = { service, method, value: 0, parts: [] });
+    line.value += part.value;
+    line.parts.push(part);
+  };
+  for (const { service, columns } of services(data.headers)) {
+    for (const { header, part } of columns) {
+      const value = values[header];
+      if (!value) continue;
+      const discount = data.payments?.get(`${month}|${header}`)?.discount || 0;
+      const adds = addsIn(data, month, header);
+      const method = methodOf(data, month, header);
+      put(adds ? added : apart, service, adds || method === ACCOUNT ? '' : method, { header, part, value, discount });
+    }
+  }
+  if (market) put(settings(data, SUPERMARKET).adds ? added : apart, SUPERMARKET, '', { header: SUPERMARKET, part: '', value: market, discount: 0 });
+  for (const list of [added, apart]) list.sort((a, b) => b.value - a.value);
+  return { added, apart };
+}
+
+/**
  * Las filas de la grilla, de la más nueva a la más vieja. Entran los meses con
  * algún gasto cargado, los que tienen tickets y el mes en curso. Al total van
  * solo las columnas que suman: las otras ya están en el resumen de la tarjeta.

@@ -1,7 +1,7 @@
 // La grilla de gastos del mes y los formularios para cargarla.
 import { $, button, el, empty, icon, isEmpty, money, monthName, notice, percent, shortDate, toast, whole } from './dom.js';
 import {
-  ACCOUNT, addsIn, advise, cardsOf, discountOf, dormant, dueDate, dueSoon, grid, grossOf, isReserved, methodOf, parseAmount, parseTable, PAY, previousAmount, refundOf, SEPARATOR, services, settings, SUPERMARKET, toPay, totalOf, YIELD,
+  ACCOUNT, addsIn, advise, breakdown, cardsOf, discountOf, dormant, dueDate, dueSoon, grid, grossOf, isReserved, methodOf, parseAmount, parseTable, PAY, previousAmount, refundOf, SEPARATOR, services, settings, SUPERMARKET, toPay, totalOf, YIELD,
 } from './expense-math.js';
 import * as expenses from './expenses.js';
 import { likelyColumns, missingMail, NOWHERE, planMail } from './mail.js';
@@ -249,7 +249,8 @@ export function renderExpenses(container, data, supermarket, context) {
     open.addEventListener('click', () => edit(month));
     name.append(open);
     const sum = el('td', undefined, 'r');
-    sum.append(Object.assign(amountNode(total || null), { className: 't-row num' }));
+    if (total) sum.append(totalButton(total, () => openTotal(data, rows.find((row) => row.month === month), { edit, openSummary: context.openSummary }), whole.format(total), 'link t-row num'));
+    else sum.append(el('span', '–', 't-row num'));
     if (month === today()) sum.append(el('span', 'en curso', 'quieter under'));
     else if (change !== null) sum.append(changePill(change));
     line.append(name, sum);
@@ -346,6 +347,7 @@ function monthCards(data, supermarket, { edit, redraw, openSummary }) {
   const amount = el('span', undefined, 'hero-n num');
   amount.append(el('span', '$', 'peso'), whole.format(total));
   hero.append(el('span', month === today() ? 'Total, en curso' : 'Total', 'hero-label'), amount);
+  if (total) hero.append(button('De dónde sale', 'list', 'btn-soft sm origin', () => openTotal(data, rows[at], { edit, openSummary })));
   if (change !== null) {
     const versus = el('span', undefined, 'wrap quiet');
     versus.append(changePill(change), `contra ${monthName(shiftMonth(month, -1))}`);
@@ -452,6 +454,56 @@ async function run(task, done) {
     if (!dialog.open && opened && $('expense-body').firstChild === opened) dialog.showModal(); // lo cerraron mientras guardaba
     fail(error.message);
   }
+}
+
+/* ---------- De dónde sale el total ---------- */
+
+function totalButton(total, open, text, className) {
+  const node = el('button', text, className);
+  node.type = 'button';
+  node.dataset.tip = `$ ${money.format(total)} · tocá para ver de dónde sale`;
+  node.addEventListener('click', open);
+  return node;
+}
+
+/** Lo que se sumó en un mes y, aparte, lo que no y por qué. Tocar un renglón lleva a su origen. */
+function openTotal(data, { month, cells, supermarket: market, total }, { edit, openSummary }) {
+  submit = null;
+  const values = Object.fromEntries(Object.entries(cells).filter(([, { value }]) => value !== null).map(([header, { value }]) => [header, value]));
+  const { added, apart } = breakdown(data, month, values, market);
+  const toLine = (why) => ({ service, value, parts, method }) => {
+    const row = el('button', undefined, 'item');
+    row.type = 'button';
+    const main = el('span', undefined, 'main');
+    const discount = parts.reduce((sum, part) => sum + part.discount, 0);
+    main.append(...[
+      el('span', service, 't-row'),
+      service === SUPERMARKET && el('span', 'De tus tickets', 'quiet'),
+      parts.length > 1 && el('span', parts.map((part) => `${part.part} ${money.format(part.value)}`).join(' + '), 'quiet'),
+      parts.length === 1 && parts[0].part && el('span', parts[0].part, 'quiet'),
+      discount > 0 && el('span', `Factura ${money.format(value + discount)} − ${money.format(discount)} de reintegro`, 'quiet'),
+      why?.(method) && el('span', why(method), 'quiet'),
+    ].filter(Boolean));
+    const end = el('span', undefined, 'end');
+    end.append(el('span', money.format(value), 't-row num'));
+    row.append(main, end);
+    row.addEventListener('click', () => {
+      if (service === SUPERMARKET) { dialog.close(); openSummary(month); } else edit(month, parts[0].header);
+    });
+    return row;
+  };
+  const block = (lines, why) => {
+    const list = el('div', undefined, 'list');
+    list.append(...lines.map(toLine(why)));
+    return list;
+  };
+  const sum = el('div', undefined, 'row origin-total');
+  sum.append(el('span', 'Total', 't-section grow'), el('b', `$ ${money.format(total)}`, 'num'));
+  show(title(month), [
+    el('h3', 'Se sumó', 't-section'), block(added), sum,
+    apart.length > 0 && el('h3', 'No se sumó', 't-section'),
+    apart.length > 0 && block(apart, (method) => (method ? `Pagado con ${method}: viene en su resumen` : 'En Servicios está marcado para no sumar')),
+  ]);
 }
 
 /* ---------- Con qué se pagó ---------- */

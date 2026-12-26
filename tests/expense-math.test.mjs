@@ -114,3 +114,15 @@ test('reconoce los servicios que ya no se usan', () => {
   assert.deepEqual([...math.dormant(data, '2026-11')], []);
   assert.deepEqual([...math.dormant(data, '2026-12')], ['Viejo']);
 });
+
+test('explica de dónde sale el total de un mes', () => {
+  const data = { headers: ['Agua · 1', 'Agua · 2', 'Gas', 'Luz', 'Visa'], rows: [],
+    config: new Map([['Gas', { pay: 'card', adds: false }], ['Visa', { close: 20, day: 5 }]]),
+    payments: new Map([['2027-01|Agua · 2', { method: 'Visa' }], ['2027-01|Luz', { discount: 5 }]]) };
+  const values = { 'Agua · 1': 10, 'Agua · 2': 20, Gas: 30, Luz: 40 };
+  const { added, apart } = math.breakdown(data, '2027-01', values, 7);
+  assert.deepEqual(added.map(({ service, value }) => [service, value]), [['Luz', 40], ['Agua', 10], ...(math.settings(data, math.SUPERMARKET).adds ? [['Supermercado', 7]] : [])]);
+  assert.equal(added[0].parts[0].discount, 5);
+  assert.deepEqual(apart.filter(({ service }) => service !== 'Supermercado').map(({ service, method }) => [service, method]), [['Gas', ''], ['Agua', 'Visa']]);
+  assert.equal(added.reduce((sum, { value }) => sum + value, 0), math.totalOf(data, '2027-01', values, 7));
+});

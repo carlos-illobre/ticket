@@ -165,6 +165,9 @@ body.phone .expense-head .btn { flex: 1; }
 .expenses .link { white-space: nowrap; }
 .expenses .apart { color: var(--text-2); }
 /* Un servicio con varios importes: uno arriba del otro, y el total */
+.origin { justify-self: start; align-self: flex-start; margin-top: var(--s2); }
+.origin-total { padding: 0 var(--s4); }
+.origin-total b { font-size: 18px; }
 .views { margin-bottom: calc(-1 * var(--s2)); }
 .views:empty { display: none; }
 .split { min-width: 118px; padding: 4px 8px; border: 1px solid var(--rule); border-radius: var(--radius-sm); background: var(--background); font-size: 13.5px; line-height: 19px; }
