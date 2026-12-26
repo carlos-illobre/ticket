@@ -176,9 +176,7 @@ body.phone .expense-head .btn { flex: 1; }
 .views { margin-bottom: calc(-1 * var(--s2)); }
 .views:empty { display: none; }
 .split { padding: 2px 6px; border: 1px solid var(--rule); border-radius: var(--radius-sm); background: var(--background); font-size: 13.5px; line-height: 19px; }
-.split-row { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; padding: 2px 0; }
-.split-row > .split-name { text-align: left; font-size: 12px; font-weight: 600; color: var(--text-2); }
-.split-row > :nth-child(n + 3) { grid-column: 1 / -1; }
+.split-row { display: grid; justify-items: end; padding: 2px 0; }
 .split-row:not(.split-total):hover { color: var(--brand); }
 .split-total { margin-top: 2px; border-top: 1px solid var(--border-strong); }
 .split-total .num { font-size: 15px; }

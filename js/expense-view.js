@@ -307,18 +307,21 @@ export function renderExpenses(container, data, supermarket, context) {
         continue;
       }
       const box = el('div', undefined, 'split');
-      for (const { header, part } of present) {
+      // Sin nombres, para ahorrar ancho: el orden es siempre el mismo y el globo dice cuál es cuál.
+      for (const { header, part } of present.length > 1 ? columns : present) {
         const { value, previous } = cells[header];
         const row = el('div', undefined, 'split-row');
-        row.append(el('span', part || '–', 'split-name'), el('span', value === null ? '–' : whole.format(value), 'num'), ...notes(header));
-        if (value !== null) row.dataset.tip = [`$ ${money.format(value)}`, previous > 0 && `${percent.format(value / previous - 1)}, antes $ ${money.format(previous)}`].filter(Boolean).join(' · ');
+        row.append(el('span', value === null ? '–' : whole.format(value), 'num'), ...notes(header));
+        row.setAttribute('aria-label', `${part || service}: ${value === null ? 'sin importe' : money.format(value)}`);
+        row.setAttribute('role', 'group');
+        row.dataset.tip = value === null ? `${part || service}: sin importe` : [`${part || service}: $ ${money.format(value)}`, previous > 0 && `${percent.format(value / previous - 1)}, antes $ ${money.format(previous)}`].filter(Boolean).join(' · ');
         row.addEventListener('click', (event) => { event.stopPropagation(); edit(month, header); });
         box.append(row);
       }
       if (present.length > 1) {
         const { value, previous } = sums[service];
         const row = el('div', undefined, 'split-row split-total');
-        row.append(...[el('span', 'Total', 'split-name'), amountNode(value, 'b'), compare(value, previous)].filter(Boolean));
+        row.append(...[amountNode(value, 'b'), compare(value, previous)].filter(Boolean));
         box.append(row);
       }
       cell.append(box);
