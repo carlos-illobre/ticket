@@ -140,10 +140,8 @@ main:has(> #gastos:not([hidden])) { max-width: 1720px; }
 body.phone .expense-head .t-title { flex-basis: 100%; }
 body.phone .expense-head .btn { flex: 1; }
 .expenses { width: auto; min-width: 100%; }
-.expenses :is(th, td) { padding: 10px 14px; vertical-align: top; }
+.expenses :is(th, td) { padding: 10px; vertical-align: top; }
 .expenses thead th { vertical-align: bottom; }
-.expenses thead .group { text-align: center; padding-bottom: 0; border-bottom: 0; }
-.expenses thead .part { padding-top: 4px; letter-spacing: 0; text-transform: none; }
 .expenses .start { border-left: 1px solid var(--rule); }
 /* El mes queda a la vista al deslizar la grilla de costado */
 .expenses .month { position: sticky; left: 0; z-index: 2; background: var(--surface); border-right: 1px solid var(--border); }
@@ -155,8 +153,15 @@ body.phone .expense-head .btn { flex: 1; }
 .expenses td .pill { display: flex; width: fit-content; margin: 2px 0 0 auto; }
 .expenses .link { white-space: nowrap; }
 .expenses .apart { color: var(--text-2); }
-.expenses .marks { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 4px; letter-spacing: 0; text-transform: none; }
-.expenses .group .marks { justify-content: center; }
+/* Un servicio con varios importes: uno arriba del otro, y el total */
+.split { min-width: 140px; padding: 4px 8px; border: 1px solid var(--rule); border-radius: var(--radius-sm); background: var(--background); font-size: 13.5px; line-height: 19px; }
+.split-row { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--s3); padding: 2px 0; }
+.split-row > .split-name { text-align: left; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.split-row > :nth-child(n + 3) { grid-column: 1 / -1; }
+.split-row:not(.split-total):hover { color: var(--brand); }
+.split-total { margin-top: 2px; border-top: 1px solid var(--border-strong); }
+.split-total .num { font-size: 15px; }
+.expenses .marks { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-top: 4px; letter-spacing: 0; text-transform: none; }
 .list .parts { flex: 1 0 100%; display: grid; gap: 4px; padding-left: var(--s3); border-left: 2px solid var(--rule); font-size: 14px; font-weight: 600; color: var(--text-2); }
 .parts > span { display: flex; justify-content: space-between; }
 .item:has(> .parts) { flex-wrap: wrap; }

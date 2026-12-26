@@ -205,34 +205,21 @@ export function renderExpenses(container, data, supermarket, context) {
   }
 
   const groups = services(data.headers);
-  const divided = groups.some(({ columns }) => columns.length > 1 || columns[0].part);
   const rows = grid(data, supermarket, today());
   const table = el('table', undefined, 'table expenses');
   const top = table.createTHead().insertRow();
-  const span = divided ? { rowspan: 2 } : {};
-  top.append(th('Mes', { scope: 'col', ...span }, 'month'), th('Total', { scope: 'col', ...span }, 'r'));
-  const titled = (text, header, attributes, className) => {
-    const node = th(text, attributes, className);
+  const titled = (text, header) => {
+    const node = th(text, { scope: 'col' }, 'r start');
     const { pay, adds } = settings(data, header);
     const marks = el('span', undefined, 'marks');
     marks.append(...[payPill(pay), !adds && el('span', 'no suma', 'quieter')].filter(Boolean));
     if (marks.childNodes.length) node.append(marks);
     return node;
   };
-  const bottom = divided && table.tHead.insertRow();
-  for (const { service, columns } of groups) {
-    if (columns.length === 1 && !columns[0].part) {
-      top.append(titled(service, columns[0].header, { scope: 'col', ...span }, 'r start'));
-      continue;
-    }
-    top.append(titled(service, columns[0].header, { scope: 'colgroup', colspan: columns.length + (columns.length > 1 ? 1 : 0) }, 'group start'));
-    columns.forEach(({ part }, index) => bottom.append(th(part || '–', { scope: 'col' }, `r part${index ? '' : ' start'}`)));
-    if (columns.length > 1) bottom.append(th('Total', { scope: 'col' }, 'r part'));
-  }
-  top.append(titled(SUPERMARKET, SUPERMARKET, { scope: 'col', ...span }, 'r start'));
+  top.append(th('Mes', { scope: 'col' }, 'month'), th('Total', { scope: 'col' }, 'r'),
+    ...groups.map(({ service, columns }) => titled(columns.length > 1 ? service : columns[0].header, columns[0].header)), titled(SUPERMARKET, SUPERMARKET));
 
   const soon = new Map(dueSoon(data, todayDate()).map((item) => [`${item.month}|${item.header}`, item.days]));
-  const starts = new Set(groups.map(({ columns }) => columns[0].header));
   const body = table.createTBody();
   const methodMark = (month, header) => {
     const method = methodOf(data, month, header);
@@ -258,21 +245,42 @@ export function renderExpenses(container, data, supermarket, context) {
     else if (change !== null) sum.append(changePill(change));
     line.append(name, sum);
     for (const { service, columns } of groups) {
-      for (const { header } of columns) {
-        const { value, previous } = cells[header];
-        const cell = el('td', undefined, `r cell${starts.has(header) ? ' start' : ''}${addsIn(data, month, header) ? '' : ' apart'}`);
-        cell.append(...[el('span', value === null ? '–' : money.format(value), 'num'), compare(value, previous), methodMark(month, header)].filter(Boolean));
+      const apart = columns.some(({ header }) => addsIn(data, month, header)) ? '' : ' apart';
+      const cell = el('td', undefined, `r cell start${apart}`);
+      const notes = (header) => {
         const days = soon.get(`${month}|${header}`);
-        if (days !== undefined) cell.append(el('span', dueText(days), `pill sm ${days < 0 ? 'error' : 'urgent'}`));
-        cell.addEventListener('click', () => edit(month, header));
-        line.append(cell);
-      }
-      if (columns.length < 2) continue;
-      const { value, previous } = sums[service];
-      const cell = el('td', undefined, `r cell${settings(data, columns[0].header).adds ? '' : ' apart'}`);
-      cell.append(...[el('b', value === null ? '–' : money.format(value), 'num'), compare(value, previous)].filter(Boolean));
+        return [methodMark(month, header), days !== undefined && el('span', dueText(days), `pill sm ${days < 0 ? 'error' : 'urgent'}`)].filter(Boolean);
+      };
       cell.addEventListener('click', () => edit(month, columns[0].header));
       line.append(cell);
+      if (columns.length === 1) {
+        const [{ header }] = columns;
+        const { value, previous } = cells[header];
+        cell.append(...[el('span', value === null ? '–' : money.format(value), 'num'), compare(value, previous)].filter(Boolean), ...notes(header));
+        continue;
+      }
+      // Varios importes: una tarjetita con uno arriba del otro y el total abajo.
+      const present = columns.filter(({ header }) => cells[header].value !== null || soon.has(`${month}|${header}`));
+      if (!present.length) {
+        cell.append(el('span', '–', 'num'));
+        continue;
+      }
+      const box = el('div', undefined, 'split');
+      for (const { header, part } of present) {
+        const { value, previous } = cells[header];
+        const row = el('div', undefined, 'split-row');
+        row.append(el('span', part || '–', 'split-name'), el('span', value === null ? '–' : money.format(value), 'num'), ...notes(header));
+        if (value !== null && previous > 0) row.dataset.tip = `${percent.format(value / previous - 1)} · antes ${money.format(previous)}`;
+        row.addEventListener('click', (event) => { event.stopPropagation(); edit(month, header); });
+        box.append(row);
+      }
+      if (present.length > 1) {
+        const { value, previous } = sums[service];
+        const row = el('div', undefined, 'split-row split-total');
+        row.append(...[el('span', 'Total', 'split-name'), el('b', value === null ? '–' : money.format(value), 'num'), compare(value, previous)].filter(Boolean));
+        box.append(row);
+      }
+      cell.append(box);
     }
     const marketCell = el('td', undefined, `r start${settings(data, SUPERMARKET).adds ? '' : ' apart'}`);
     if (market === null) marketCell.append(el('span', '–', 'num'));
