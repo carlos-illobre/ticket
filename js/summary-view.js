@@ -6,6 +6,9 @@ const TOP = 8;
 let month = null;
 let order = 'units';
 
+/** Para llegar al resumen de un mes desde otra sección. */
+export function selectMonth(value) { month = value; }
+
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 const pesos = (value) => `$ ${whole.format(value)}`;
 const plural = (count, one, many) => `${whole.format(count)} ${count === 1 ? one : many}`;

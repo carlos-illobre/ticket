@@ -19,6 +19,7 @@
     <nav id="nav" aria-label="Secciones" hidden>
       <a href="#" data-view="escanear"><i class="icon" data-icon="scan-text"></i><span>Escanear</span></a>
       <a href="#resumen" data-view="resumen"><i class="icon" data-icon="chart-column"></i><span>Resumen</span></a>
+      <a href="#gastos" data-view="gastos"><i class="icon" data-icon="wallet"></i><span>Gastos</span></a>
       <a href="#tickets" data-view="tickets"><i class="icon" data-icon="receipt"></i><span>Tickets</span></a>
     </nav>
     <button id="theme" type="button" class="theme-btn" aria-label="Modo oscuro" aria-pressed="false">
@@ -101,6 +102,7 @@
     <section id="result" class="ticket" aria-label="Contenido del ticket" aria-live="polite" hidden></section>
     </div>
     <section id="resumen" class="stack" aria-label="Resumen" hidden></section>
+    <section id="gastos" class="stack" aria-label="Gastos del mes" hidden></section>
     <section id="tickets" class="stack" aria-label="Tickets guardados" hidden></section>
   </main>
 
@@ -143,6 +145,33 @@
       <button type="button" class="close-x" aria-label="Cerrar"><i class="icon" data-icon="x"></i></button>
     </div>
     <div id="product-body" class="dialog-body"></div>
+  </dialog>
+
+  <dialog id="expense" class="dialog" aria-labelledby="expense-title">
+    <form id="expense-form" novalidate>
+      <div class="dialog-head">
+        <div class="titles"><h2 id="expense-title"></h2></div>
+        <button type="button" class="close-x" aria-label="Cerrar"><i class="icon" data-icon="x"></i></button>
+      </div>
+      <div id="expense-body" class="dialog-body"></div>
+      <div id="expense-error" class="notice error" role="alert" hidden><i class="icon" data-icon="circle-alert"></i><span id="expense-error-text" class="grow"></span></div>
+      <div id="expense-foot" class="dialog-foot"></div>
+    </form>
+  </dialog>
+
+  <dialog id="duplicate" class="dialog sm" aria-labelledby="duplicate-title">
+    <div class="dialog-head">
+      <span class="head-icon urgent"><i class="icon" data-icon="copy"></i></span>
+      <div class="titles"><h2 id="duplicate-title">Este ticket ya está guardado</h2><p>¿Querés reemplazarlo por el que acabás de leer?</p></div>
+    </div>
+    <div class="dialog-body">
+      <dl class="facts"><dt>Guardado</dt><dd id="duplicate-saved"></dd><dt>Nuevo</dt><dd id="duplicate-new"></dd></dl>
+    </div>
+    <div class="dialog-foot">
+      <span class="spacer"></span>
+      <button id="duplicate-cancel" type="button" class="btn">Cancelar</button>
+      <button id="duplicate-replace" type="button" class="btn btn-primary">Reemplazar</button>
+    </div>
   </dialog>
 
   <dialog id="problem" class="dialog sm" aria-labelledby="problem-title">

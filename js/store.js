@@ -1,14 +1,9 @@
 // Los tickets guardados: una planilla en el Drive de la persona, con una hoja de
 // tickets y otra de artículos. Las columnas se buscan por su título, así que se
 // pueden reordenar o sumar otras a mano.
+import { ensureTabs, fromSerial, SHEETS, sheetUrl, spreadsheet, toSerial, update } from './files.js';
 import { api, AuthError } from './google.js';
 import { normalize } from './stats.js';
-
-const DRIVE = 'https://www.googleapis.com/drive/v3/files';
-const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
-// Marcas que solo ve esta app: así encuentra sus archivos aunque les cambien el nombre.
-const SHEET_MARK = 'lector-de-tickets';
-const FOLDER_MARK = 'lector-de-tickets-carpeta';
 
 const TICKETS = {
   title: 'Tickets',
@@ -27,12 +22,8 @@ const ITEMS = {
   ],
 };
 
-const DAY = 86_400_000;
-const EPOCH = Date.UTC(1899, 11, 30); // el día 0 de las planillas
-const toSerial = (iso) => (Date.parse(`${iso}T00:00:00Z`) - EPOCH) / DAY;
-
 function toIso(value) {
-  if (typeof value === 'number') return new Date(EPOCH + Math.floor(value) * DAY).toISOString().slice(0, 10);
+  if (typeof value === 'number') return fromSerial(value);
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value ?? ''); // escrita a mano como texto
   const iso = match ? `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}` : String(value ?? '');
   return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : null;
@@ -43,7 +34,7 @@ let opening; // una sola apertura a la vez, para no crear dos planillas
 let turn = 0; // cambia al salir: lo que estaba en camino era de otra cuenta y se descarta
 export let data = null; // { tickets, items }
 
-export const url = () => (file ? `https://docs.google.com/spreadsheets/d/${file.id}/edit` : null);
+export const url = () => (file ? sheetUrl(file.id) : null);
 
 export function reset() {
   turn += 1;
@@ -79,70 +70,11 @@ export async function load() {
   return data;
 }
 
-const find = async (mark) => (await api(`${DRIVE}?q=${encodeURIComponent(`appProperties has { key='app' and value='${mark}' } and trashed=false`)}&orderBy=createdTime&pageSize=1&fields=files(id,parents,appProperties)`)).files[0];
-
-/** La carpeta de la app en el Drive; la crea si no está. */
-async function folder() {
-  const found = await find(FOLDER_MARK) ?? await api(`${DRIVE}?fields=id`, {
-    method: 'POST',
-    body: { name: 'Lector de tickets', mimeType: 'application/vnd.google-apps.folder', appProperties: { app: FOLDER_MARK } },
-  });
-  return found.id;
-}
-
-async function findOrCreate() {
-  const found = await find(SHEET_MARK);
-  if (!found) {
-    const parent = await folder();
-    return (await api(`${DRIVE}?fields=id`, {
-      method: 'POST',
-      body: { name: 'Tickets', mimeType: 'application/vnd.google-apps.spreadsheet', parents: [parent], appProperties: { app: SHEET_MARK, carpeta: parent } },
-    })).id;
-  }
-  // Las primeras planillas quedaban sueltas: se mudan una sola vez. Si después
-  // la persona la lleva a otro lado, se queda donde la puso.
-  if (!found.appProperties?.carpeta) {
-    try {
-      const parent = await folder();
-      const from = found.parents?.length ? `&removeParents=${found.parents.join(',')}` : '';
-      await api(`${DRIVE}/${found.id}?addParents=${parent}${from}&fields=id`, { method: 'PATCH', body: { appProperties: { carpeta: parent } } });
-    } catch (error) {
-      if (error instanceof AuthError) throw error;
-      console.warn('No se pudo mudar la planilla a su carpeta; se reintenta la próxima vez.', error);
-    }
-  }
-  return found.id;
-}
-
 async function open() {
-  const id = await findOrCreate();
-
-  const { sheets } = await api(`${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
-  const found = Object.fromEntries(sheets.map(({ properties }) => [properties.title, properties.sheetId]));
-  const missing = [TICKETS, ITEMS].filter(({ title }) => found[title] === undefined);
-  if (missing.length) {
-    let next = Math.max(...sheets.map(({ properties }) => properties.sheetId)) + 1;
-    const requests = missing.flatMap(({ title, columns }) => {
-      const sheetId = next++;
-      found[title] = sheetId;
-      return [
-        { addSheet: { properties: { sheetId, title, gridProperties: { frozenRowCount: 1, columnCount: columns.length } } } },
-        { appendCells: {
-          sheetId,
-          fields: 'userEnteredValue,userEnteredFormat.textFormat.bold',
-          rows: [{ values: columns.map(([header]) => ({ userEnteredValue: { stringValue: header }, userEnteredFormat: { textFormat: { bold: true } } })) }],
-        } },
-      ];
-    });
-    // La hoja que trae toda planilla nueva se saca, pero solo si está vacía.
-    if (missing.length === 2 && sheets.length === 1) {
-      const { sheetId, title } = sheets[0].properties;
-      const { values } = await api(`${SHEETS}/${id}/values/${encodeURIComponent(`'${title}'`)}`);
-      if (!values) requests.push({ deleteSheet: { sheetId } });
-    }
-    await api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: { requests } });
-  }
-  return { id, sheets: Object.fromEntries([TICKETS, ITEMS].map(({ title }) => [title, { id: found[title] }])) };
+  const id = await spreadsheet('Tickets', 'lector-de-tickets');
+  const tabs = await ensureTabs(id, [TICKETS, ITEMS].map(({ title, columns }) => (
+    { title, headers: columns.map(([header]) => header), grid: { columnCount: columns.length } })));
+  return { id, sheets: Object.fromEntries([TICKETS, ITEMS].map(({ title }) => [title, { id: tabs[title] }])) };
 }
 
 function parse({ title, columns }, rows) {
@@ -186,19 +118,28 @@ const digits = (value) => String(value ?? '').replace(/\D/g, '').replace(/^0+/, 
 
 /** El ticket ya guardado que es el mismo que este, si lo hay. */
 export function findDuplicate(tickets, ticket) {
+  const number = digits(ticket.numero_comprobante);
+  const store = normalize(ticket.comercio || ticket.razon_social);
   return tickets.find((saved) => {
     if (saved.fecha !== ticket.fecha_iso) return false;
-    const number = digits(ticket.numero_comprobante);
-    if (number.length >= 3 && number === digits(saved.numero)) return true;
-    if (saved.total === null || saved.total !== ticket.total) return false;
-    return saved.hora && ticket.hora ? saved.hora === ticket.hora : normalize(saved.comercio) === normalize(ticket.comercio);
+    const sameTotal = saved.total !== null && saved.total === ticket.total;
+    const sameStore = normalize(saved.comercio) === store;
+    const other = digits(saved.numero);
+    if (number.length >= 3 && number === other) return sameStore || sameTotal;
+    if (!sameTotal) return false;
+    // El número puede haberse leído mal, pero entonces tiene que coincidir la hora.
+    if (saved.hora && ticket.hora) return saved.hora === ticket.hora;
+    return sameStore && !(number && other);
   });
 }
 
-/** Guarda un ticket leído. Devuelve { id } o { duplicate } si ya estaba. */
-export async function save(ticket, { force = false } = {}) {
+/**
+ * Guarda un ticket leído. Devuelve { id }, o { duplicate } si ya estaba y no se
+ * pidió otra cosa: `replace` es el id del que se reemplaza; `force` lo guarda igual.
+ */
+export async function save(ticket, { force = false, replace = null } = {}) {
   await load(); // lo último, por si se guardó algo desde otro dispositivo
-  const duplicate = !force && findDuplicate(data.tickets, ticket);
+  const duplicate = !force && !replace && findDuplicate(data.tickets, ticket);
   if (duplicate) return { duplicate };
 
   const { articulos = [], ...rest } = ticket;
@@ -212,24 +153,25 @@ export async function save(ticket, { force = false } = {}) {
     detalle: JSON.stringify(rest).slice(0, 49_000), // una celda admite 50.000 caracteres
   };
   const items = articulos.map((item) => ({ ...item, ticket: id, fecha: record.fecha, comercio: record.comercio }));
-  await update([appendRows(TICKETS, [record]), ...(items.length ? [appendRows(ITEMS, items)] : [])]);
+  await update(file.id, [...(replace ? deleteRows(replace) : []), appendRows(TICKETS, [record]), ...(items.length ? [appendRows(ITEMS, items)] : [])]);
   await load();
   return { id };
 }
 
-/** Borra un ticket y sus artículos. */
-export async function remove(id) {
-  await load(); // los números de fila tienen que ser los de ahora
+/** Los pedidos para borrar un ticket y sus artículos, con las filas de la última lectura. */
+function deleteRows(id) {
   const rows = (records, key, { title }) => records.filter((record) => record[key] === id)
     .map(({ row }) => row).sort((a, b) => b - a) // de abajo hacia arriba, para no correr las que faltan
     .map((row) => ({ deleteDimension: { range: { sheetId: file.sheets[title].id, dimension: 'ROWS', startIndex: row, endIndex: row + 1 } } }));
-  const requests = [...rows(data.items, 'ticket', ITEMS), ...rows(data.tickets, 'id', TICKETS)];
-  if (requests.length) await update(requests);
-  await load();
+  return [...rows(data.items, 'ticket', ITEMS), ...rows(data.tickets, 'id', TICKETS)];
 }
 
-// Todo va en un solo pedido: o se aplica entero o no se aplica nada.
-const update = (requests) => api(`${SHEETS}/${file.id}:batchUpdate`, { method: 'POST', body: { requests } });
+export async function remove(id) {
+  await load(); // los números de fila tienen que ser los de ahora
+  const requests = deleteRows(id);
+  if (requests.length) await update(file.id, requests);
+  await load();
+}
 
 /** Vuelve a armar el ticket tal como se leyó. */
 export function restore(record) {

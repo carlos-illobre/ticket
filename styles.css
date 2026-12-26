@@ -89,7 +89,7 @@ body.phone .items .table-scroll { padding-right: 10px; }
 #nav { display: flex; gap: 2px; padding: 3px; margin-right: var(--s2); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--sunken); }
 #nav a { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 var(--s4); border-radius: var(--radius-sm); color: var(--brand); font: 500 15px/1 var(--font-display); text-decoration: none; }
 #nav a[aria-current] { background: var(--selected); color: var(--on-selected); box-shadow: var(--shadow-press); }
-body.phone #nav { position: fixed; z-index: 8; inset: auto 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin: 0; padding: 0 0 env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface); }
+body.phone #nav { position: fixed; z-index: 8; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 0; padding: 0 0 env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface); }
 body.phone #nav a { flex-direction: column; justify-content: center; gap: 3px; min-height: var(--nav-h); padding: 0; background: none; box-shadow: none; color: var(--text-2); font-size: 12.5px; }
 body.phone #nav a .icon { box-sizing: content-box; padding: 5px 15px; border-radius: var(--radius); }
 body.phone #nav a[aria-current] { color: var(--brand); font-weight: 600; }
@@ -131,6 +131,39 @@ body.phone .rows { margin: 0 calc(-1 * var(--s4)); }
 body.phone .notice:has(form) { flex-wrap: wrap; }
 body.phone .notice:has(form) .grow { flex-basis: 70%; }
 body.phone .notice form { flex: 1 0 100%; }
+
+/* ---------------- Gastos del mes ---------------- */
+main:has(> #gastos:not([hidden])) { max-width: 1720px; }
+.expense-head { flex-wrap: wrap; }
+body.phone .expense-head .t-title { flex-basis: 100%; }
+body.phone .expense-head .btn { flex: 1; }
+.expenses { width: auto; min-width: 100%; }
+.expenses :is(th, td) { padding: 10px 14px; vertical-align: top; }
+.expenses thead th { vertical-align: bottom; }
+.expenses thead .group { text-align: center; padding-bottom: 0; border-bottom: 0; }
+.expenses thead .part { padding-top: 4px; letter-spacing: 0; text-transform: none; }
+.expenses .start { border-left: 1px solid var(--rule); }
+/* El mes queda a la vista al deslizar la grilla de costado */
+.expenses .month { position: sticky; left: 0; z-index: 2; background: var(--surface); border-right: 1px solid var(--border); }
+.expenses tbody .month { font: 700 15px/21px var(--font); letter-spacing: 0; text-transform: none; border-bottom-color: var(--rule); }
+.expenses tbody tr:last-child .month { border-bottom: 0; }
+.expenses .cell { cursor: pointer; }
+.expenses .cell:hover { background: var(--sunken); }
+.expenses .under { display: block; }
+.expenses td .pill { margin-top: 2px; }
+.expenses .link { white-space: nowrap; }
+.dialog form { display: flex; flex-direction: column; min-height: 0; max-height: inherit; }
+#expense-form > .notice { margin: 0 var(--s6) var(--s3); }
+#expense-form .month-picker { justify-content: space-between; }
+.service { margin: 0; padding: 0; border: 0; display: grid; gap: var(--s2); min-width: 0; }
+.service legend { padding: 0 0 var(--s2); font-weight: 700; }
+fieldset.service .amount { padding-left: var(--s4); border-left: 2px solid var(--rule); }
+.amount { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 2px var(--s3); align-items: center; }
+.amount label { font-weight: 700; overflow-wrap: anywhere; }
+fieldset.service .amount label { font-weight: 600; color: var(--text-2); }
+.amount .repeat { grid-column: 2; justify-self: end; font-size: 13px; font-weight: 600; }
+body.phone .amount { grid-template-columns: minmax(0, 1fr) 150px; }
+.paste { height: 120px; font: 500 13px/20px ui-monospace, monospace; white-space: pre; }
 
 /* Línea de precio */
 .line-chart { display: block; max-width: 100%; overflow: visible; }

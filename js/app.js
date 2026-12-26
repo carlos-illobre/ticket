@@ -1,10 +1,13 @@
 import { $, button, el, empty, icon, isEmpty, money, monthName, notice, shortDate, toast } from './dom.js';
+import * as expenses from './expenses.js';
+import { renderExpenses } from './expense-view.js';
+import * as files from './files.js';
 import { readTicket, validDate } from './gemini.js';
 import * as google from './google.js';
 import { startSample, stopSample } from './login.js';
-import { knownNames, monthOf } from './stats.js';
+import { knownNames, monthly, monthOf } from './stats.js';
 import * as store from './store.js';
-import { renderProduct, renderSummary } from './summary-view.js';
+import { renderProduct, renderSummary, selectMonth } from './summary-view.js';
 import { mismatch, ticketCards } from './ticket-view.js';
 
 const KEY_STORAGE = 'ticket.gemini-api-key';
@@ -194,7 +197,7 @@ $('read').addEventListener('click', async () => {
 });
 
 /** Guarda el ticket leído; si algo no cierra, lo explica y deja decidir. */
-async function saveScan({ checked = false, force = false } = {}) {
+async function saveScan({ checked = false, replace = null } = {}) {
   const current = scan;
   const { ticket } = current;
   const say = (...content) => {
@@ -203,31 +206,55 @@ async function saveScan({ checked = false, force = false } = {}) {
   };
   const problem = checked ? null : mismatch(ticket);
   if (!google.signedIn()) return say('info', 'cloud-upload', 'Volvé a entrar con Google para guardarlo', small('Entrar', connect));
-  if (!ticket.fecha_iso) return say('urgent', 'calendar', 'No se leyó la fecha. ¿De qué día es?', dateForm(ticket, { checked, force }));
+  if (!ticket.fecha_iso) return say('urgent', 'calendar', 'No se leyó la fecha. ¿De qué día es?', dateForm(ticket, { checked }));
   if (problem) return say('urgent', 'triangle-alert', problem, small('Guardar igual', () => saveScan({ checked: true })));
 
   say('', 'cloud-upload', 'Guardando…');
   current.saving = true;
   try {
-    const { id, duplicate } = await store.save(ticket, { force });
+    const { id, duplicate } = await store.save(ticket, { replace });
     if (duplicate) {
-      say('urgent', 'copy', `Ya estaba guardado: ${[duplicate.comercio, shortDate(duplicate.fecha)].filter(Boolean).join(', ')}`,
-        small('Guardar igual', () => saveScan({ checked: true, force: true })));
+      say('urgent', 'copy', 'Ya estaba guardado');
+      askDuplicate(duplicate, ticket, (accepted) => {
+        if (accepted) {
+          scan = current;
+          saveScan({ checked: true, replace: duplicate.id });
+        } else if (scan === current) {
+          scan = null; // queda el que ya estaba
+          newTicket();
+          toast('Quedó el que ya tenías');
+        }
+      });
       return undefined;
     }
     current.id = id;
     if (scan === current) dropPhotos();
-    say('success', 'circle-check', 'Guardado en tu planilla');
+    say('success', 'circle-check', replace ? 'Reemplazado en tu planilla' : 'Guardado en tu planilla');
     renderData();
   } catch (error) {
     if (error instanceof google.AuthError) say('info', 'cloud-upload', 'Volvé a entrar con Google para guardarlo', small('Entrar', connect));
-    else say('error', 'circle-alert', `No se guardó. ${error.message}`, small('Reintentar', () => saveScan({ checked, force })));
+    else say('error', 'circle-alert', `No se guardó. ${error.message}`, small('Reintentar', () => saveScan({ checked, replace })));
   } finally {
     current.saving = false;
     if (scan === current) showScan();
   }
   return undefined;
 }
+
+/** Avisa que el ticket ya estaba y pregunta. Cerrar el mensaje es cancelar. */
+function askDuplicate(saved, ticket, answer) {
+  const dialog = $('duplicate');
+  const describe = ({ comercio, fecha, hora, numero, total }) => [
+    comercio, fecha && shortDate(fecha), hora, numero && `N.º ${numero}`, !isEmpty(total) && `$ ${money.format(total)}`,
+  ].filter(Boolean).join(' · ');
+  $('duplicate-saved').textContent = describe(saved);
+  $('duplicate-new').textContent = describe({ ...ticket, fecha: ticket.fecha_iso, numero: ticket.numero_comprobante });
+  dialog.returnValue = '';
+  dialog.addEventListener('close', () => answer(dialog.returnValue === 'replace'), { once: true });
+  dialog.showModal();
+}
+$('duplicate-replace').addEventListener('click', () => $('duplicate').close('replace'));
+$('duplicate-cancel').addEventListener('click', () => $('duplicate').close());
 
 function small(label, onClick) {
   const node = el('button', label, 'btn sm');
@@ -278,7 +305,7 @@ function newTicket() {
 
 async function deleteTicket(id, ticket) {
   try {
-    if (!google.signedIn()) await connect();
+    await ensure();
     await store.remove(id);
   } catch (error) {
     showProblem(error.message);
@@ -330,6 +357,15 @@ function connect() {
   return connecting;
 }
 
+/** Renueva el acceso si venció. Falla si no se pudo o si se entró con otra cuenta. */
+async function ensure() {
+  if (google.signedIn()) return;
+  const account = google.email();
+  await connect();
+  if (!google.signedIn()) throw new Error('Volvé a entrar con Google para guardar.');
+  if (google.email() !== account) throw new Error('Entraste con otra cuenta: no se guardó nada.');
+}
+
 /** Muestra la app con los datos de la cuenta que entró. */
 function enter() {
   if (inside) return;
@@ -345,6 +381,10 @@ function enter() {
 function leave() {
   inside = false;
   store.reset();
+  expenses.reset();
+  files.reset();
+  expensesError = '';
+  expensesAt = 0;
   loadError = '';
   loadedAt = 0;
   scan = null;
@@ -353,7 +393,7 @@ function leave() {
   showScan();
   showError('');
   $('key-input').value = '';
-  for (const id of ['resumen', 'tickets', 'toasts', 'product-body']) $(id).replaceChildren();
+  for (const id of ['resumen', 'gastos', 'tickets', 'toasts', 'product-body', 'expense-body', 'expense-foot']) $(id).replaceChildren();
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   if (location.hash) history.replaceState(null, '', location.pathname);
 }
@@ -374,7 +414,7 @@ function showLogin(message = '') {
   $('login-error').hidden = !message;
   $('login-error-text').textContent = message;
   showInside();
-  for (const id of ['escanear', 'resumen', 'tickets']) $(id).hidden = true;
+  for (const id of VIEWS) $(id).hidden = true;
   startSample();
 }
 
@@ -411,6 +451,20 @@ async function refresh() {
   showAccount();
 }
 
+let expensesError = '';
+let expensesAt = 0;
+
+async function refreshExpenses() {
+  try {
+    await expenses.load();
+    expensesError = '';
+    expensesAt = Date.now();
+  } catch (error) {
+    expensesError = error instanceof google.AuthError ? '' : error.message;
+  }
+  renderData();
+}
+
 function showAccount() {
   $('account-email').textContent = google.email();
   $('sheet-link').hidden = !store.url();
@@ -429,18 +483,32 @@ $('account-out').addEventListener('click', () => {
 function renderData() {
   if (!inside) return;
   const [view, id] = location.hash.slice(1).split('/');
-  if (view !== 'resumen' && view !== 'tickets') return;
+  if (!VIEWS.slice(1).includes(view)) return;
   const container = $(view);
-  if (!store.data) {
-    container.replaceChildren(connecting || (google.signedIn() && !loadError)
+  const problem = loadError || (view === 'gastos' ? expensesError : '');
+  if (!store.data || (view === 'gastos' && !expenses.data)) {
+    container.replaceChildren(connecting || (google.signedIn() && !problem)
       ? empty('refresh-cw', 'Cargando…')
-      : loadError
-        ? empty('circle-alert', 'No se pudo abrir tu planilla', loadError, button('Reintentar', 'refresh-cw', 'btn-soft', connect))
-        : empty('cloud-upload', 'Volvé a entrar', 'Por seguridad, el acceso de Google dura una hora.', button('Entrar', 'log-in', 'btn-primary', connect)));
+      : problem
+        ? empty('circle-alert', 'No se pudo abrir tu planilla', problem, button('Reintentar', 'refresh-cw', 'btn-soft', retry))
+        : empty('cloud-upload', 'Volvé a entrar', 'Por seguridad, el acceso de Google dura una hora.', button('Entrar', 'log-in', 'btn-primary', retry)));
     return;
   }
   if (view === 'resumen') renderSummary(container, store.data, { openProduct, scan: () => { location.hash = ''; } });
-  else renderTickets(container, id);
+  else if (view === 'gastos') {
+    const supermarket = new Map(monthly(store.data, Infinity).filter(({ total }) => total > 0).map(({ month, total }) => [month, total]));
+    renderExpenses(container, expenses.data, supermarket, {
+      ensure,
+      changed: () => { expensesAt = Date.now(); renderData(); },
+      openSummary: (month) => { selectMonth(month); location.hash = '#resumen'; },
+    });
+  } else renderTickets(container, id);
+}
+
+/** Entra si hace falta y vuelve a traer lo que muestra la sección. */
+async function retry() {
+  await connect();
+  if (location.hash === '#gastos' && google.signedIn()) await refreshExpenses();
 }
 
 function renderTickets(container, id) {
@@ -498,11 +566,13 @@ function openProduct(key, name) {
 
 /* ---------- Navegación ---------- */
 
+const VIEWS = ['escanear', 'resumen', 'gastos', 'tickets'];
+
 function route() {
   if (!inside) return;
   const view = location.hash.slice(1).split('/')[0];
-  const active = view === 'resumen' || view === 'tickets' ? view : 'escanear';
-  for (const id of ['escanear', 'resumen', 'tickets']) $(id).hidden = id !== active;
+  const active = VIEWS.includes(view) ? view : VIEWS[0];
+  for (const id of VIEWS) $(id).hidden = id !== active;
   for (const link of $('nav').children) {
     if (link.dataset.view === active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -510,12 +580,13 @@ function route() {
   window.scrollTo(0, 0);
   renderData();
   if (active !== 'escanear' && google.signedIn() && !connecting && Date.now() - loadedAt > 60_000) refresh();
+  if (active === 'gastos' && google.signedIn() && Date.now() - expensesAt > 60_000) refreshExpenses();
 }
 window.addEventListener('hashchange', route);
 $('nav').addEventListener('click', (event) => {
   // Si ya había entrado, este clic alcanza para renovar el permiso.
   const view = event.target.closest('a')?.dataset.view;
-  if (view && view !== 'escanear' && google.email() && !google.signedIn() && !store.data) connect();
+  if (view && view !== 'escanear' && google.email() && !google.signedIn() && (!store.data || (view === 'gastos' && !expenses.data))) retry();
 });
 
 /* ---------- Estado de la página ---------- */
