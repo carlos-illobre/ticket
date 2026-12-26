@@ -2,48 +2,87 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- La tarea, en una línea: sacarle una foto a un ticket y ver todo lo que dice. -->
   <!-- La página solo puede conectarse con la API de Gemini: protege la API key. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src https://generativelanguage.googleapis.com; base-uri 'none'; form-action 'none'">
-  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src https://generativelanguage.googleapis.com; base-uri 'none'; form-action 'none'">
   <title>Lector de tickets</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🧾%3C/text%3E%3C/svg%3E">
+  <script src="kit/theme.js"></script>
+  <link rel="stylesheet" href="kit/kit.css">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="scroll">
+  <header class="top">
+    <span class="brand-mark"><i class="icon" data-icon="receipt-text"></i></span>
+    <h1 class="brand-name grow">Lector de tickets</h1>
+    <button id="theme" type="button" class="theme-btn" aria-label="Modo oscuro" aria-pressed="false">
+      <span class="theme-ico sun"><i class="icon" data-icon="sun"></i></span>
+      <span class="theme-ico moon"><i class="icon" data-icon="moon"></i></span>
+    </button>
+    <button id="open-settings" type="button" class="theme-btn" aria-label="Ajustes"><i class="icon" data-icon="settings"></i></button>
+  </header>
+
   <main>
-    <header>
-      <h1>Lector de tickets</h1>
-      <p>Sacale una foto a un ticket de supermercado y mirá todo su contenido en una grilla.</p>
-    </header>
-
-    <details id="key-panel" class="card">
-      <summary>API key de Gemini <span id="key-status"></span></summary>
-      <form id="key-form">
-        <label for="key-input">Pegá tu API key</label>
-        <div class="row">
-          <input id="key-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-          <button type="submit" class="primary">Guardar</button>
-          <button type="button" id="key-delete">Borrar</button>
-        </div>
-        <p class="hint">Se consigue gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Queda guardada solo en este navegador y se envía únicamente a Google.</p>
-      </form>
-    </details>
-
-    <section class="card" aria-label="Fotos del ticket">
-      <div class="row">
-        <label class="button primary">Sacar foto<input id="camera" type="file" accept="image/*" capture="environment"></label>
-        <label class="button">Elegir imagen<input id="gallery" type="file" accept="image/*" multiple></label>
+    <div id="capture" class="stack">
+      <div id="key-missing" class="notice urgent" hidden>
+        <i class="icon" data-icon="key-round"></i>
+        <span class="grow">Falta tu API key de Gemini</span>
+        <button id="add-key" type="button" class="btn sm">Cargar</button>
       </div>
-      <p class="hint">Si el ticket es largo, sacá varias fotos de arriba hacia abajo: se leen como un solo ticket.</p>
-      <ul id="photos"></ul>
-      <button id="read" type="button" class="primary wide" hidden>Leer ticket</button>
-      <p id="status" role="status"></p>
-      <p id="error" role="alert"></p>
-    </section>
 
-    <section id="result" aria-label="Contenido del ticket" hidden></section>
+      <section class="card" aria-label="Fotos del ticket">
+        <div class="card-body">
+          <div id="intro" class="intro">
+            <span class="intro-icon"><i class="icon-xl" data-icon="camera"></i></span>
+            <h2 class="t-title">Sacale una foto</h2>
+            <p class="quiet">Con buena luz. Si es largo, varias fotos de arriba hacia abajo.</p>
+          </div>
+          <ul id="photos" aria-label="Fotos elegidas"></ul>
+          <div class="actions">
+            <button id="read" type="button" class="btn btn-primary lg block" hidden><i class="icon" data-icon="scan-text"></i><span>Leer ticket</span></button>
+            <div class="pick">
+              <label id="camera-button" class="btn lg"><i class="icon" data-icon="camera"></i><span>Sacar foto</span><input id="camera" type="file" accept="image/*" capture="environment"></label>
+              <label id="gallery-button" class="btn btn-soft lg"><i class="icon" data-icon="image"></i><span>Elegir imagen</span><input id="gallery" type="file" accept="image/*" multiple></label>
+            </div>
+          </div>
+          <p id="status" class="quiet" role="status"></p>
+        </div>
+      </section>
+
+      <div id="error" class="notice error" role="alert" hidden><i class="icon" data-icon="circle-alert"></i><span id="error-text" class="grow"></span></div>
+    </div>
+
+    <section id="result" aria-label="Contenido del ticket" tabindex="-1" hidden></section>
   </main>
+
+  <dialog id="settings" class="dialog" aria-labelledby="settings-title">
+    <div class="dialog-head">
+      <div class="titles"><h2 id="settings-title">Ajustes</h2></div>
+      <button id="close-settings" type="button" class="close-x" aria-label="Cerrar"><i class="icon" data-icon="x"></i></button>
+    </div>
+    <div class="dialog-body">
+      <form id="key-form" class="field" novalidate>
+        <label for="key-input">API key de Gemini <span id="key-saved" class="pill success"><i class="icon-s" data-icon="circle-check"></i>Guardada</span></label>
+        <input id="key-input" class="input" type="password" placeholder="Pegala acá" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="key-error key-help">
+        <span id="key-error" class="error-text" role="alert" hidden><i class="icon-s" data-icon="circle-alert"></i>Tiene espacios o caracteres no válidos. Copiala de nuevo.</span>
+        <span id="key-help" class="quiet">Gratis en <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Queda solo en este navegador.</span>
+        <div class="row key-actions">
+          <button type="submit" class="btn btn-primary">Guardar</button>
+          <button id="key-delete" type="button" class="btn btn-danger">Borrar</button>
+        </div>
+      </form>
+      <hr class="divider">
+      <div class="stack">
+        <h3 class="t-section">Colores</h3>
+        <div id="palettes" aria-label="Colores"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toasts" class="toast-stack" role="status"></div>
+
+  <script src="kit/icons.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>
