@@ -107,3 +107,10 @@ test('lo pagado con tarjeta no se suma ese mes; lo pagado de la cuenta, sí', ()
   const [february, january] = math.grid(data, new Map(), '2027-02');
   assert.deepEqual([january.total, february.total], [1010, 1210]);
 });
+
+test('reconoce los servicios que ya no se usan', () => {
+  const data = { headers: ['Agua · 1', 'Agua · 2', 'Viejo', 'Nuevo'], rows: [
+    { month: '2026-09', values: { Viejo: 5, 'Agua · 1': 1 } }, { month: '2026-10', values: { 'Agua · 2': 1 } }] };
+  assert.deepEqual([...math.dormant(data, '2026-11')], []);
+  assert.deepEqual([...math.dormant(data, '2026-12')], ['Viejo']);
+});

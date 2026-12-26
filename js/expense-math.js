@@ -268,6 +268,16 @@ export function toPay(data, today) {
   return result.sort((a, b) => a.due.localeCompare(b.due) || a.header.localeCompare(b.header));
 }
 
+const QUIET = 3; // meses sin importes para considerar que un servicio ya no se usa
+
+/** Los servicios que tuvieron importes, pero ninguno en los últimos meses. Los recién creados no cuentan. */
+export function dormant(data, today) {
+  const since = shiftMonth(today, 1 - QUIET);
+  const months = (columns, test) => data.rows.some(({ month, values }) => test(month) && columns.some(({ header }) => values[header] !== undefined));
+  return new Set(services(data.headers).filter(({ columns }) => (
+    months(columns, () => true) && !months(columns, (month) => month >= since))).map(({ service }) => service));
+}
+
 /** El último importe de una columna antes de un mes. */
 export function previousAmount(rows, header, month) {
   return rows.filter((row) => row.month < month && (row.values[header] ?? null) !== null)

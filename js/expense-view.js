@@ -1,7 +1,7 @@
 // La grilla de gastos del mes y los formularios para cargarla.
-import { $, button, el, empty, icon, isEmpty, money, monthName, notice, percent, shortDate, toast } from './dom.js';
+import { $, button, el, empty, icon, isEmpty, money, monthName, notice, percent, shortDate, toast, whole } from './dom.js';
 import {
-  ACCOUNT, addsIn, advise, cardsOf, discountOf, dueDate, dueSoon, grid, grossOf, isReserved, methodOf, parseAmount, parseTable, PAY, previousAmount, refundOf, SEPARATOR, services, settings, SUPERMARKET, toPay, totalOf, YIELD,
+  ACCOUNT, addsIn, advise, cardsOf, discountOf, dormant, dueDate, dueSoon, grid, grossOf, isReserved, methodOf, parseAmount, parseTable, PAY, previousAmount, refundOf, SEPARATOR, services, settings, SUPERMARKET, toPay, totalOf, YIELD,
 } from './expense-math.js';
 import * as expenses from './expenses.js';
 import { likelyColumns, missingMail, NOWHERE, planMail } from './mail.js';
@@ -10,11 +10,19 @@ import { monthBars } from './summary-view.js';
 
 const FIRST = 12; // meses a la vista antes de «Ver todos»
 let showAll = false;
+let showQuiet = false; // también los servicios sin movimiento
 let shown = null; // el mes a la vista en el celular
 
 const todayDate = () => new Date().toLocaleDateString('sv'); // AAAA-MM-DD, en la hora local
 const today = () => todayDate().slice(0, 7);
 const title = (month) => `${monthName(month)[0].toUpperCase()}${monthName(month).slice(1)} ${month.slice(0, 4)}`;
+/** Para comparar de un vistazo, sin centavos; el importe exacto queda en el globo. */
+function amountNode(value, tag = 'span') {
+  const node = el(tag, value === null ? '–' : whole.format(value), 'num');
+  if (value !== null) node.dataset.tip = `$ ${money.format(value)}`;
+  return node;
+}
+
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 function th(text, attributes = {}, className) {
@@ -204,7 +212,8 @@ export function renderExpenses(container, data, supermarket, context) {
     return;
   }
 
-  const groups = services(data.headers);
+  const quiet = dormant(data, today());
+  const groups = services(data.headers).filter(({ service }) => showQuiet || !quiet.has(service));
   const rows = grid(data, supermarket, today());
   const table = el('table', undefined, 'table expenses');
   const top = table.createTHead().insertRow();
@@ -240,7 +249,7 @@ export function renderExpenses(container, data, supermarket, context) {
     open.addEventListener('click', () => edit(month));
     name.append(open);
     const sum = el('td', undefined, 'r');
-    sum.append(el('span', total ? money.format(total) : '–', 't-row num'));
+    sum.append(Object.assign(amountNode(total || null), { className: 't-row num' }));
     if (month === today()) sum.append(el('span', 'en curso', 'quieter under'));
     else if (change !== null) sum.append(changePill(change));
     line.append(name, sum);
@@ -256,7 +265,7 @@ export function renderExpenses(container, data, supermarket, context) {
       if (columns.length === 1) {
         const [{ header }] = columns;
         const { value, previous } = cells[header];
-        cell.append(...[el('span', value === null ? '–' : money.format(value), 'num'), compare(value, previous)].filter(Boolean), ...notes(header));
+        cell.append(...[amountNode(value), compare(value, previous)].filter(Boolean), ...notes(header));
         continue;
       }
       // Varios importes: una tarjetita con uno arriba del otro y el total abajo.
@@ -269,15 +278,15 @@ export function renderExpenses(container, data, supermarket, context) {
       for (const { header, part } of present) {
         const { value, previous } = cells[header];
         const row = el('div', undefined, 'split-row');
-        row.append(el('span', part || '–', 'split-name'), el('span', value === null ? '–' : money.format(value), 'num'), ...notes(header));
-        if (value !== null && previous > 0) row.dataset.tip = `${percent.format(value / previous - 1)} · antes ${money.format(previous)}`;
+        row.append(el('span', part || '–', 'split-name'), el('span', value === null ? '–' : whole.format(value), 'num'), ...notes(header));
+        if (value !== null) row.dataset.tip = [`$ ${money.format(value)}`, previous > 0 && `${percent.format(value / previous - 1)}, antes $ ${money.format(previous)}`].filter(Boolean).join(' · ');
         row.addEventListener('click', (event) => { event.stopPropagation(); edit(month, header); });
         box.append(row);
       }
       if (present.length > 1) {
         const { value, previous } = sums[service];
         const row = el('div', undefined, 'split-row split-total');
-        row.append(...[el('span', 'Total', 'split-name'), el('b', value === null ? '–' : money.format(value), 'num'), compare(value, previous)].filter(Boolean));
+        row.append(...[el('span', 'Total', 'split-name'), amountNode(value, 'b'), compare(value, previous)].filter(Boolean));
         box.append(row);
       }
       cell.append(box);
@@ -285,7 +294,8 @@ export function renderExpenses(container, data, supermarket, context) {
     const marketCell = el('td', undefined, `r start${settings(data, SUPERMARKET).adds ? '' : ' apart'}`);
     if (market === null) marketCell.append(el('span', '–', 'num'));
     else {
-      const link = el('button', money.format(market), 'link num');
+      const link = el('button', whole.format(market), 'link num');
+      link.dataset.tip = `$ ${money.format(market)}`;
       link.type = 'button';
       link.setAttribute('aria-label', `Supermercado, ${title(month)}: ${money.format(market)}. Ver resumen`);
       link.addEventListener('click', () => context.openSummary(month));
@@ -301,7 +311,14 @@ export function renderExpenses(container, data, supermarket, context) {
     showAll = true;
     renderExpenses(container, data, supermarket, context);
   });
-  container.replaceChildren(...[head, issues, due, ...mail, wrap, more].filter(Boolean));
+  const names = [...quiet];
+  const quietToggle = names.length > 0 && button(showQuiet ? 'Ocultar lo que no se usa' : `Ver también ${names.join(', ')}`, showQuiet ? 'eye-off' : 'eye', 'btn-plain', () => {
+    showQuiet = !showQuiet;
+    renderExpenses(container, data, supermarket, context);
+  });
+  const below = el('div', undefined, 'wrap below');
+  below.append(...[more, quietToggle].filter(Boolean));
+  container.replaceChildren(...[head, issues, due, ...mail, wrap, below].filter(Boolean));
   wrap.scrollLeft = scrolled;
 }
 
@@ -327,7 +344,7 @@ function monthCards(data, supermarket, { edit, redraw, openSummary }) {
   const body = el('div', undefined, 'card-body stack');
   const hero = el('div', undefined, 'hero');
   const amount = el('span', undefined, 'hero-n num');
-  amount.append(el('span', '$', 'peso'), money.format(total));
+  amount.append(el('span', '$', 'peso'), whole.format(total));
   hero.append(el('span', month === today() ? 'Total, en curso' : 'Total', 'hero-label'), amount);
   if (change !== null) {
     const versus = el('span', undefined, 'wrap quiet');
@@ -338,6 +355,7 @@ function monthCards(data, supermarket, { edit, redraw, openSummary }) {
   if (rows.length > 1) body.append(monthBars(rows.slice(0, 12).reverse(), month, pick));
   card.append(body);
 
+  const quiet = dormant(data, today());
   const soon = new Map(dueSoon(data, todayDate()).map((item) => [`${item.month}|${item.header}`, item.days]));
   const list = el('div', undefined, 'list');
   const add = (name, details, value, extra, onClick) => {
@@ -349,7 +367,7 @@ function monthCards(data, supermarket, { edit, redraw, openSummary }) {
     main.append(el('span', name, 't-row'));
     if (under.childNodes.length) main.append(under);
     const end = el('span', undefined, 'end');
-    end.append(el('span', value === null ? '–' : money.format(value), 't-row num'));
+    end.append(el('span', value === null ? '–' : whole.format(value), 't-row num'));
     if (extra) end.append(el('span', extra, 'quieter'));
     item.append(main, end);
     item.addEventListener('click', onClick);
@@ -366,6 +384,7 @@ function monthCards(data, supermarket, { edit, redraw, openSummary }) {
     const methods = [...new Set(columns.map(({ header }) => methodOf(data, month, header)).filter((method) => method && method !== ACCOUNT))];
     const divided = columns.length > 1;
     const sum = divided ? sums[service] : cells[columns[0].header];
+    if (sum.value === null && quiet.has(service)) continue; // ya no se usa y ese mes no hubo nada
     const dues = columns.map(({ header, part }) => {
       const days = soon.get(`${month}|${header}`);
       return days !== undefined && el('span', `${divided ? `${part}: ` : ''}${dueText(days)}`, `pill sm ${days < 0 ? 'error' : 'urgent'}`);
@@ -376,7 +395,7 @@ function monthCards(data, supermarket, { edit, redraw, openSummary }) {
     for (const { header, part } of columns) {
       const { value } = cells[header];
       const row = el('span');
-      row.append(el('span', part || '–'), el('span', value === null ? '–' : money.format(value), 'num'));
+      row.append(el('span', part || '–'), el('span', value === null ? '–' : whole.format(value), 'num'));
       parts.append(row);
     }
     list.lastChild.append(parts);
