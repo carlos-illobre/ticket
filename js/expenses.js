@@ -224,15 +224,21 @@ export async function assignAccount(invoice, column) {
   return applyMail();
 }
 
-/** Cierra una pregunta. Con `amount`, además reemplaza el importe que había. */
+/** Responde una pregunta. Con `amount`, reemplaza el importe que había; sin él, queda el que estaba. */
 export async function settleMail(question, amount = null) {
-  const { type, rows, month, column, due } = question;
-  const state = amount !== null ? 'Cargado' : type === 'conflict' ? keptState(question) : 'Descartado';
   await load();
-  const requests = amount === null ? [] : [...writeMonth(month, { [column]: amount }, places),
-    ...writePayments(month, { [column]: { due, paid: data.payments.get(`${month}|${column}`)?.paid ?? null } })];
-  await update(file.id, [...requests, ...writeStates(rows.map((row) => ({ row, state })))]);
+  const { type, rows, month, column } = question;
+  if (type === 'unreadable') await update(file.id, writeStates(rows.map((row) => ({ row, state: 'Descartado' }))));
+  else if (amount !== null) await update(file.id, writeMonth(month, { [column]: amount }, places));
+  else {
+    // El email no se cierra acá: puede traer otras facturas sin resolver.
+    await update(file.id, rows.map((row) => {
+      const state = [data.mail.find((mail) => mail.row === row)?.state, keptState(question)].filter(Boolean).join('; ');
+      return { updateCells: { start: { sheetId: file.mailId, rowIndex: row, columnIndex: 5 }, fields: 'userEnteredValue', rows: [{ values: [textCell(state)] }] } };
+    }));
+  }
   await load();
+  await applyMail();
 }
 
 export async function markPaid(month, header, paid) {

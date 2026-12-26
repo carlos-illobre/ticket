@@ -43,7 +43,14 @@ La primera vez que llega una factura de un número de cliente, la app pregunta e
 - **Una empresa sin lector:** queda en la hoja `Correo` hasta que haya uno.
 - **No llegó la de este mes:** avisa tres días antes del vencimiento esperado.
 
-Hoy hay lectores para **MetroGAS** y **Ualá**, en [`js/mail.js`](../js/mail.js). Para sumar otra empresa se agrega ahí: el script no cambia.
+| Empresa | Qué carga |
+|---|---|
+| AySA, Edesur, Iplan, MetroGAS, OSDE, Personal | Importe y vencimiento, por cuenta |
+| Mercado Pago (tarjeta) | Primero el total en pesos del resumen; al debitarse, el definitivo, con los dólares convertidos |
+| Ualá (tarjeta) | Total en pesos y vencimiento. Los dólares no |
+| Claro, AGIP (ABL) | Solo el vencimiento: el email no dice el importe |
+
+Los lectores están en [`js/mail.js`](../js/mail.js). Para sumar otra empresa se agrega ahí: el script no cambia.
 
 ## Si algo falla
 

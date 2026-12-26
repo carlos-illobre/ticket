@@ -104,8 +104,8 @@ function mailCards(data, context) {
           context.problem(error.message);
         }
       };
-      const { company, detail, amount, due } = question;
-      const facts = amount !== undefined && `$ ${money.format(amount)} · vence el ${shortDate(due)}`;
+      const { company, detail, amount, due, dueOnly } = question;
+      const facts = [dueOnly ? 'Sin importe' : !isEmpty(amount) && `$ ${money.format(amount)}`, due && `vence el ${shortDate(due)}`].filter(Boolean).join(' · ');
       if (question.type === 'account') {
         main.append(el('span', `${company}: ${detail || question.account}`, 't-row'), el('span', `Llegó por email. ${facts}`, 'quiet'));
         const select = el('select', undefined, 'select');
