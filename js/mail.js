@@ -1,7 +1,7 @@
 // Lectura de las facturas que llegan por email: un lector por formato, sin IA.
 // Funciones puras. Si un email no tiene exactamente la forma esperada se avisa;
 // nunca se adivina un importe.
-import { discountOf, dueDate, grossOf, parseAmount, refundOf, settings, shiftDay } from './expense-math.js';
+import { ACCOUNT, discountOf, dueDate, grossOf, parseAmount, refundOf, settings, shiftDay } from './expense-math.js';
 import { normalize, shiftMonth } from './stats.js';
 
 const ENTITIES = { aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', iexcl: '¡', amp: '&', nbsp: ' ', quot: '"', deg: '°', ordm: 'º', lt: '<', gt: '>' };
@@ -266,6 +266,8 @@ export function planMail(data) {
     }
     const payment = { due: null, paid: null, discount: null, ...data.payments.get(place) };
     const next = { due: payment.due ?? invoice.due, paid: payment.paid ?? invoice.paid, discount: refund && target.values[column] !== undefined ? refund : payment.discount };
+    // Lo que avisa el débito de una tarjeta salió de la cuenta.
+    if (!payment.paid && invoice.paid) next.method = ACCOUNT;
     if (next.due !== payment.due || next.paid !== payment.paid || next.discount !== payment.discount) target.payments[column] = next;
     settle(invoice, loadedState(invoice));
   }

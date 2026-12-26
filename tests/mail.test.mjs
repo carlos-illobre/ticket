@@ -61,10 +61,10 @@ test('Mercado Pago: el débito definitivo corrige al resumen, pero no a lo carga
   const loaded = { ...statement, text: '', state: first.states[0].state };
   const rows = [{ month: '2027-01', values: { Ualá: 500000 } }];
   const second = planMail(base([loaded, debit], { accounts, rows, payments: new Map([['2027-01|Ualá', { due: '2027-01-04', paid: null }]]) }));
-  assert.deepEqual([...second.write], [['2027-01', { values: { Ualá: 650000.84 }, payments: { Ualá: { due: '2027-01-04', paid: '2027-01-05', discount: null } } }]]);
+  assert.deepEqual([...second.write], [['2027-01', { values: { Ualá: 650000.84 }, payments: { Ualá: { due: '2027-01-04', paid: '2027-01-05', discount: null, method: 'Cuenta' } } }]]);
   assert.equal(planMail(base([debit], { accounts, rows })).ask[0].type, 'conflict');
   const both = planMail(base([statement, debit], { accounts }));
-  assert.deepEqual(both.write.get('2027-01'), { values: { Ualá: 650000.84 }, payments: { Ualá: { due: '2027-01-04', paid: '2027-01-05', discount: null } } });
+  assert.deepEqual(both.write.get('2027-01'), { values: { Ualá: 650000.84 }, payments: { Ualá: { due: '2027-01-04', paid: '2027-01-05', discount: null, method: 'Cuenta' } } });
 });
 
 test('sin importe, carga solo el vencimiento', () => {

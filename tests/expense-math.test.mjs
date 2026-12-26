@@ -137,3 +137,13 @@ test('junta en una columna los servicios del mismo grupo', () => {
   assert.equal(january.sums.Internet.value, 15);
   assert.equal(january.total, 5); // cada uno conserva si suma o no
 });
+
+test('propone el medio que dice el ticket, solo si no hay dudas', () => {
+  const one = math.ticketMethods({ headers: ['Visa', 'Agua'], config: new Map([['Visa', { close: 20 }]]) });
+  assert.deepEqual(one, ['Visa', 'Débito o transferencia', 'Efectivo']);
+  assert.equal(math.guessMethod('TARJETA CRÉDITO 1234', one), 'Visa');
+  assert.equal(math.guessMethod('Débito Maestro', one), 'Débito o transferencia');
+  assert.equal(math.guessMethod('Efectivo, Débito', one), '');
+  assert.equal(math.guessMethod('Mercado Pago', one), '');
+  assert.equal(math.guessMethod('Crédito', ['Visa', 'Master', 'Débito o transferencia', 'Efectivo']), '');
+});

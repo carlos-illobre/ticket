@@ -133,6 +133,9 @@ export function findDuplicate(tickets, ticket) {
   });
 }
 
+/** El medio de pago como figura impreso. */
+export const printedMethod = ({ pagos }) => (pagos ?? []).map(({ descripcion }) => descripcion).filter(Boolean).join(', ');
+
 /**
  * Guarda un ticket leído. Devuelve { id }, o { duplicate } si ya estaba y no se
  * pidió otra cosa: `replace` es el id del que se reemplaza; `force` lo guarda igual.
@@ -149,7 +152,7 @@ export async function save(ticket, { force = false, replace = null } = {}) {
     id, fecha: ticket.fecha_iso, hora: ticket.hora, comercio: ticket.comercio || ticket.razon_social,
     numero: ticket.numero_comprobante, subtotal: ticket.subtotal, total: ticket.total, direccion: ticket.direccion,
     descuentos: discounts.length ? -discounts.reduce((sum, { importe }) => sum + Math.abs(importe ?? 0), 0) : null,
-    pago: (ticket.pagos ?? []).map(({ descripcion }) => descripcion).filter(Boolean).join(', '),
+    pago: ticket.medio || printedMethod(ticket),
     detalle: JSON.stringify(rest).slice(0, 49_000), // una celda admite 50.000 caracteres
   };
   const items = articulos.map((item) => ({ ...item, ticket: id, fecha: record.fecha, comercio: record.comercio }));
@@ -178,7 +181,7 @@ export function restore(record) {
   let detail = {};
   try { detail = JSON.parse(record.detalle); } catch { /* lo editaron a mano: queda lo de las columnas */ }
   return {
-    ...detail,
+    ...detail, medio: record.pago,
     comercio: record.comercio, fecha_iso: record.fecha, hora: record.hora, total: record.total,
     subtotal: record.subtotal, numero_comprobante: record.numero, direccion: record.direccion,
     articulos: data.items.filter(({ ticket }) => ticket === record.id),

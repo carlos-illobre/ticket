@@ -371,7 +371,7 @@ function tableCard({ title, headers, rows, foot }) {
 }
 
 /** Para abrir en una planilla. El BOM hace que se vean los acentos. */
-function download(name, tables) {
+export function download(name, tables) {
   const quote = (text) => `"${(/^[=+@]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
   const text = tables.map(({ title, headers, rows, foot }) => [[title], headers, ...rows, ...(foot ? [foot] : [])].map((row) => row.map(quote).join(';')).join('\r\n')).join('\r\n\r\n');
   const link = el('a');

@@ -141,6 +141,20 @@ export const discountOf = (data, month, header) => data.payments?.get(`${month}|
 export const ACCOUNT = 'Cuenta';
 /** Las columnas que son tarjetas de crédito. */
 export const cardsOf = (data) => data.headers.filter((header) => settings(data, header).close);
+/** Con qué se puede pagar un ticket: las tarjetas cargadas en Gastos y lo que sale en el momento. */
+export const ticketMethods = (data) => [...(data ? cardsOf(data) : []), ...(data && cardsOf(data).length ? [] : ['Tarjeta de crédito']), 'Débito o transferencia', 'Efectivo'];
+
+/** El medio que dice el ticket, si no deja dudas; si no, ''. */
+export function guessMethod(printed, methods) {
+  const text = normalize(printed);
+  const [cards, debit, cash] = [methods.slice(0, -2), ...methods.slice(-2)];
+  const found = new Set();
+  if (/credito|cuota/.test(text)) found.add(cards.find((card) => text.includes(normalize(card))) ?? (cards.length === 1 ? cards[0] : ''));
+  if (/debito|transferencia/.test(text)) found.add(debit);
+  if (/efectivo|contado/.test(text)) found.add(cash);
+  return found.size === 1 ? [...found][0] : '';
+}
+
 /** Con qué se pagó ese mes: una tarjeta, ACCOUNT o '' si no se anotó. */
 export const methodOf = (data, month, header) => data.payments?.get(`${month}|${header}`)?.method ?? '';
 

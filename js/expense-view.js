@@ -132,8 +132,8 @@ export function dueCard(data, context, all = false) {
       actions.append(act('Sin reintegro', 'x', () => expenses.saveMonth(month, { [header]: Math.round((amount + discount) * 100) / 100 }, { [header]: { discount: null } }),
         `${header}: sin descuento`, () => expenses.saveMonth(month, { [header]: amount }, { [header]: { discount } })));
     }
-    const rule = settings(data, header);
-    if (cardsOf(data).length && (rule.pay === 'card' || rule.viaCard)) {
+    // El resumen de una tarjeta se paga de la cuenta; lo demás, siempre se pregunta.
+    if (cardsOf(data).length && !settings(data, header).close) {
       const advised = advise(data, { ...entry, amount: amount === null ? null : amount + (discount ?? 0) }, todayDate())?.card?.header;
       actions.append(button('Pagado', 'check', 'sm', () => askMethod(data, month, header, advised ?? ACCOUNT, context)));
     } else actions.append(act('Pagado', 'check', () => expenses.markPaid(month, header, todayDate(), ACCOUNT), `${header}: pagado`, () => expenses.markPaid(month, header, null)));
@@ -772,6 +772,12 @@ function openMonth(month, data, supermarket, context, focus) {
     const payments = { ...offs };
     for (const [header, { due, paid, method }] of [...states].filter(changedState)) {
       const before = payment(header);
+      // Desde ahora todo pago dice con qué se hizo; los anotados antes quedan como están.
+      if (paid.checked && !before.paid && !method.value) {
+        method.focus();
+        fail(`Elegí con qué pagaste ${header}.`);
+        return;
+      }
       const usual = due.value === (dueDate(data, header, month) ?? '');
       payments[header] = { ...payments[header], due: usual ? before.due : due.value || null, paid: paid.checked ? before.paid ?? todayDate() : null, method: paid.checked ? method.value : '' };
     }

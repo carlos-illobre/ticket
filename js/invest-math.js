@@ -108,8 +108,14 @@ export function swapsToPrice(movements) {
     .map(({ currency, at }) => ({ asset: currency, date: at.slice(0, 10) }));
 }
 
+/** Para el libro diario: además, las criptos que entraron o salieron sin comprarse ni venderse. */
+export const movesToPrice = (movements) => [...swapsToPrice(movements), ...movements
+  .filter(({ type }) => ['Depósito', 'Retiro', 'Pago', 'Renta'].includes(type))
+  .map(({ type, asset, currency, at }) => ({ asset: type === 'Renta' ? currency : asset, date: at.slice(0, 10) }))
+  .filter(({ asset }) => asset !== 'ARS' && !DOLLARS.includes(asset))];
+
 /** Cuánto valió una operación, por lo que se pagó o cobró. */
-function valueOf({ asset, quantity, currency, amount, at }, quotes) {
+export function valueOf({ asset, quantity, currency, amount, at }, quotes) {
   const date = at.slice(0, 10);
   const direct = worth(amount, currency, date, quotes);
   if (direct.usd !== null || direct.ars !== null) return direct;
@@ -138,7 +144,7 @@ export function ledger(data, quotes) {
     pool.usd += value.usd ?? NaN;
     pool.ars += value.ars ?? NaN;
   };
-  const leave = ({ at, account, type }, asset, quantity, currency, amount, value) => {
+  const leave = ({ id, at, account, type }, asset, quantity, currency, amount, value) => {
     if (isCash(asset)) return;
     const pool = poolOf(asset);
     const known = Math.min(quantity, pool.quantity);
@@ -153,7 +159,7 @@ export function ledger(data, quotes) {
     const missing = 1 - known / quantity;
     const complete = missing < 0.001 && Number.isFinite(cost.ars) && value.ars !== null;
     sales.push({
-      at, account, type, asset, quantity, currency, amount, missing: missing < 0.001 ? 0 : missing, value,
+      id, at, account, type, asset, quantity, currency, amount, missing: missing < 0.001 ? 0 : missing, value,
       cost: complete ? cost : null, gain: complete ? { usd: value.usd - cost.usd, ars: value.ars - cost.ars } : null,
     });
   };
