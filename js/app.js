@@ -295,7 +295,7 @@ let loadedAt = 0;
 function connect() {
   connecting ??= (async () => {
     try {
-      if (!google.signedIn()) {
+      if (!google.signedIn() || !google.email()) {
         const before = google.email();
         await google.signIn();
         if (google.email() !== before) store.reset();

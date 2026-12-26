@@ -42,8 +42,14 @@ export function prepare() {
   return library;
 }
 
-/** Pide permiso en la ventana de Google. Hay que llamarla desde un clic. */
+/** Entra con Google. Hay que llamarla desde un clic: puede abrir su ventana. */
 export async function signIn() {
+  if (!signedIn()) await askPermission(); // si antes falló solo lo de abajo, el permiso sigue sirviendo
+  const about = await api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)');
+  remember({ ...session, email: about.user.emailAddress });
+}
+
+async function askPermission() {
   if (!window.google?.accounts?.oauth2) await prepare();
   const response = await new Promise((resolve, reject) => {
     window.google.accounts.oauth2.initTokenClient({
@@ -59,10 +65,7 @@ export async function signIn() {
   if (!window.google.accounts.oauth2.hasGrantedAllScopes(response, SCOPE)) {
     throw new AuthError('Falta el permiso de Drive: sin él no se puede guardar la planilla.');
   }
-  const previous = session.email;
-  remember({ token: response.access_token, expires: Date.now() + (Number(response.expires_in) - 60) * 1000, email: previous });
-  const about = await api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)');
-  remember({ ...session, email: about.user.emailAddress });
+  remember({ token: response.access_token, expires: Date.now() + (Number(response.expires_in) - 60) * 1000 });
 }
 
 export async function api(url, { method = 'GET', body } = {}) {
@@ -84,8 +87,9 @@ export async function api(url, { method = 'GET', body } = {}) {
     remember({ email: session.email });
     throw new AuthError('Volvé a entrar con Google.');
   }
-  const reasons = (data?.error?.details ?? []).map(({ reason }) => reason);
-  if (reasons.includes('SERVICE_DISABLED')) throw new Error('Falta activar la API de Google Sheets o la de Google Drive en el proyecto de Google Cloud.');
+  if ((data?.error?.details ?? []).some(({ reason }) => reason === 'SERVICE_DISABLED') || data?.error?.errors?.[0]?.reason === 'accessNotConfigured') {
+    throw new Error(`Falta activar la API de Google ${url.startsWith('https://sheets.') ? 'Sheets' : 'Drive'} en el proyecto de Google Cloud. Si la acabás de activar, esperá unos minutos.`);
+  }
   if (response.status === 429 || response.status >= 500) throw new Error('Google está saturado en este momento. Probá de nuevo en un rato.');
   const error = new Error(`Google rechazó el pedido (${response.status}): ${data?.error?.message ?? 'sin detalle'}`);
   error.status = response.status;
