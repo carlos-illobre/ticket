@@ -57,3 +57,45 @@ test('vencimientos de hoy, mañana y vencidos, sin automáticos ni pagados', () 
     ['Vencido', -7, null], ['Con fecha', 0, null], ['Hoy', 0, 50], ['Fin de mes', 1, null], ['Mañana', 1, null]]);
   assert.deepEqual(math.dueSoon(data, '2026-02-28').filter(({ month }) => month === '2026-03').map(({ header }) => header), ['Pasado']); // el 1 del mes que viene
 });
+
+test('reintegro con porcentaje y tope', () => {
+  assert.equal(math.refundOf({ percent: 10, cap: 750 }, 70000), 750);
+  assert.equal(math.refundOf({ percent: 15, cap: 3500 }, 10000.1), 1500.02);
+  assert.equal(math.refundOf({ percent: 15, cap: null }, 100000), 15000);
+  assert.equal(math.refundOf({ percent: null, cap: 5 }, 100), 0);
+});
+
+const cards = (extra = {}) => ({
+  headers: ['Tarjeta A', 'Tarjeta B', 'Gas', 'Celular', 'Contador'], rows: [], payments: new Map(),
+  config: new Map([
+    ['Tarjeta A', { pay: 'auto', close: 18, day: 23 }], ['Tarjeta B', { pay: 'manual', close: 30, day: 9 }],
+    ['Gas', { pay: 'card' }], ['Celular', { pay: 'card', percent: 15, cap: 3500, via: 'App', viaCard: true }], ['Contador', { pay: 'manual' }],
+  ]), ...extra,
+});
+
+test('elige la tarjeta que vence más tarde según el cierre', () => {
+  const data = cards();
+  assert.deepEqual(math.bestCard(data, '2027-01-15'), { header: 'Tarjeta B', due: '2027-02-09' }); // la otra: 23/1
+  assert.deepEqual(math.bestCard(data, '2027-01-19'), { header: 'Tarjeta A', due: '2027-02-23' }); // recién cerró
+  assert.deepEqual(math.bestCard(data, '2027-01-31'), { header: 'Tarjeta B', due: '2027-03-09' });
+  assert.deepEqual(math.bestCard(data, '2027-02-28'), { header: 'Tarjeta A', due: '2027-03-23' }); // febrero no tiene 30
+  assert.equal(math.bestCard({ ...data, payments: new Map([['2027-02|Tarjeta B', { due: '2027-02-11' }]]) }, '2027-01-15').due, '2027-02-11');
+});
+
+test('aconseja: sin tasa, primero el descuento y después los días', () => {
+  const data = cards();
+  const ask = (header, amount, due) => math.advise(data, { header, amount, due }, '2027-01-05');
+  assert.deepEqual(ask('Celular', 10000, '2027-01-11'), { via: 'App', percent: 15, cap: 3500, refund: 1500, card: { header: 'Tarjeta B', due: '2027-02-09' }, gain: 1500 });
+  assert.deepEqual(ask('Gas', 500, '2027-01-20').card, { header: 'Tarjeta A', due: '2027-02-23' });
+  assert.equal(ask('Contador', 500, '2027-01-20'), null);
+});
+
+test('con tasa, elige lo más barato en plata de hoy', () => {
+  const data = cards();
+  data.config.set('Rendimiento', { percent: 36.5 }); // 0,1% por día
+  data.config.set('Gas', { pay: 'card', percent: 10, cap: 750, via: 'Otra app' });
+  const ask = (amount) => math.advise(data, { header: 'Gas', amount, due: '2027-01-10' }, '2027-01-05');
+  const big = ask(100000); // 30 días más con la tarjeta valen 2.913; el reintegro, 750
+  assert.deepEqual([big.via, big.card.due, big.gain], ['', '2027-02-09', 2912.62]);
+  assert.deepEqual([ask(5000).via, ask(5000).gain], ['Otra app', 500]);
+});

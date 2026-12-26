@@ -61,16 +61,16 @@ test('Mercado Pago: el débito definitivo corrige al resumen, pero no a lo carga
   const loaded = { ...statement, text: '', state: first.states[0].state };
   const rows = [{ month: '2027-01', values: { Ualá: 500000 } }];
   const second = planMail(base([loaded, debit], { accounts, rows, payments: new Map([['2027-01|Ualá', { due: '2027-01-04', paid: null }]]) }));
-  assert.deepEqual([...second.write], [['2027-01', { values: { Ualá: 650000.84 }, payments: { Ualá: { due: '2027-01-04', paid: '2027-01-05' } } }]]);
+  assert.deepEqual([...second.write], [['2027-01', { values: { Ualá: 650000.84 }, payments: { Ualá: { due: '2027-01-04', paid: '2027-01-05', discount: null } } }]]);
   assert.equal(planMail(base([debit], { accounts, rows })).ask[0].type, 'conflict');
   const both = planMail(base([statement, debit], { accounts }));
-  assert.deepEqual(both.write.get('2027-01'), { values: { Ualá: 650000.84 }, payments: { Ualá: { due: '2027-01-04', paid: '2027-01-05' } } });
+  assert.deepEqual(both.write.get('2027-01'), { values: { Ualá: 650000.84 }, payments: { Ualá: { due: '2027-01-04', paid: '2027-01-05', discount: null } } });
 });
 
 test('sin importe, carga solo el vencimiento', () => {
   const claro = { from: 'cobranzas@email.claro.com.ar', subject: 'Tu Factura está por vencer', text: 'tu factura está por vencer el 11/12/2026.' };
   const plan = planMail(base([claro], { accounts: new Map([['Claro|celular', { column: 'Ualá', detail: '' }]]), rows: [{ month: '2026-12', values: { Ualá: 7 } }] }));
-  assert.deepEqual([...plan.write], [['2026-12', { values: {}, payments: { Ualá: { due: '2026-12-11', paid: null } } }]]);
+  assert.deepEqual([...plan.write], [['2026-12', { values: {}, payments: { Ualá: { due: '2026-12-11', paid: null, discount: null } } }]]);
   assert.deepEqual(likelyColumns(['Celular', 'mercadopago', 'ABL'], 'Claro'), ['Celular']);
   assert.deepEqual(likelyColumns(['Celular', 'mercadopago', 'ABL'], 'Mercado Pago'), ['mercadopago']);
 });
@@ -92,7 +92,7 @@ const base = (mail, extra = {}) => ({
 
 test('carga una sola vez aunque lleguen la factura y sus avisos', () => {
   const plan = planMail(base([invoice('40000000001', '1.234,56', '18/12/2026'), reminder('40000000001', '1.234,56', '18/12/2026')]));
-  assert.deepEqual([...plan.write], [['2026-12', { values: { 'Metrogas · Depto 1': 1234.56 }, payments: { 'Metrogas · Depto 1': { due: '2026-12-18', paid: null } } }]]);
+  assert.deepEqual([...plan.write], [['2026-12', { values: { 'Metrogas · Depto 1': 1234.56 }, payments: { 'Metrogas · Depto 1': { due: '2026-12-18', paid: null, discount: null } } }]]);
   assert.deepEqual(plan.states.map(({ state }) => state), ['Cargado MetroGAS 40000000001 2026-12 1234.56', 'Cargado MetroGAS 40000000001 2026-12 1234.56']);
   assert.equal(plan.ask.length, 0);
 });
@@ -131,4 +131,16 @@ test('extraña una factura que el mes pasado llegó', () => {
   const data = base([], { rows: [{ month: '2026-11', values: { 'Metrogas · Depto 1': 1 } }], payments: new Map([['2026-11|Metrogas · Depto 1', { due: '2026-11-18' }]]) });
   assert.deepEqual(missingMail(data, '2026-12-14'), []);
   assert.deepEqual(missingMail(data, '2026-12-15'), ['Metrogas · Depto 1']);
+});
+
+test('la factura se carga con el reintegro descontado, y no choca con lo que ya estaba descontado', () => {
+  const config = new Map([['Metrogas · Depto 1', { pay: 'card', percent: 10, cap: 750 }]]);
+  const plan = planMail(base([invoice('40000000001', '10.000,00', '18/12/2026')], { config }));
+  assert.deepEqual(plan.write.get('2026-12'), { values: { 'Metrogas · Depto 1': 9250 }, payments: { 'Metrogas · Depto 1': { due: '2026-12-18', paid: null, discount: 750 } } });
+  const again = (value, payment) => planMail(base([invoice('40000000001', '10.000,00', '18/12/2026')], { config,
+    rows: [{ month: '2026-12', values: { 'Metrogas · Depto 1': value } }], payments: new Map([['2026-12|Metrogas · Depto 1', payment]]) })).ask.length;
+  assert.equal(again(9250, { due: '2026-12-18', discount: 750 }), 0);
+  assert.equal(again(9250, { due: '2026-12-18', discount: null }), 0); // descontado a mano, sin anotarlo
+  assert.equal(again(10000, { due: '2026-12-18', discount: null }), 0); // se pagó sin reintegro
+  assert.equal(again(8000, { due: '2026-12-18', discount: null }), 1);
 });

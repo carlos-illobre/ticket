@@ -1,7 +1,7 @@
 // Lectura de las facturas que llegan por email: un lector por formato, sin IA.
 // Funciones puras. Si un email no tiene exactamente la forma esperada se avisa;
 // nunca se adivina un importe.
-import { dueDate, parseAmount, shiftDay } from './expense-math.js';
+import { discountOf, dueDate, grossOf, parseAmount, refundOf, settings, shiftDay } from './expense-math.js';
 import { normalize, shiftMonth } from './stats.js';
 
 const ENTITIES = { aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', iexcl: '¡', amp: '&', nbsp: ' ', quot: '"', deg: '°', ordm: 'º', lt: '<', gt: '>' };
@@ -240,7 +240,13 @@ export function planMail(data) {
       continue;
     }
     const place = `${invoice.month}|${column}`;
-    const current = taken.get(place) ?? data.rows.find(({ month }) => month === invoice.month)?.values[column];
+    // Se compara la factura completa: en la grilla va lo que se paga, ya con el descuento.
+    const refund = refundOf(settings(data, column), invoice.amount);
+    const net = data.rows.find(({ month }) => month === invoice.month)?.values[column];
+    const noted = discountOf(data, invoice.month, column) !== null;
+    // Lo cargado a mano puede estar ya descontado, sin decirlo.
+    const already = net !== undefined && !noted && Math.abs(net + refund - invoice.amount) < 0.01;
+    const current = taken.get(place) ?? (already ? invoice.amount : grossOf(data, invoice.month, column) ?? undefined);
     if (!invoice.dueOnly && current !== undefined && current !== invoice.amount) {
       if (marks.has(keptState(invoice))) {
         settle(invoice, 'Ignorado');
@@ -255,12 +261,12 @@ export function planMail(data) {
     if (!write.has(invoice.month)) write.set(invoice.month, { values: {}, payments: {} });
     const target = write.get(invoice.month);
     if (!invoice.dueOnly) {
-      if (current !== invoice.amount) target.values[column] = invoice.amount;
+      if (current !== invoice.amount) target.values[column] = Math.round((invoice.amount - refund) * 100) / 100;
       taken.set(place, invoice.amount);
     }
-    const payment = { due: null, paid: null, ...data.payments.get(place) };
-    const next = { due: payment.due ?? invoice.due, paid: payment.paid ?? invoice.paid };
-    if (next.due !== payment.due || next.paid !== payment.paid) target.payments[column] = next;
+    const payment = { due: null, paid: null, discount: null, ...data.payments.get(place) };
+    const next = { due: payment.due ?? invoice.due, paid: payment.paid ?? invoice.paid, discount: refund && target.values[column] !== undefined ? refund : payment.discount };
+    if (next.due !== payment.due || next.paid !== payment.paid || next.discount !== payment.discount) target.payments[column] = next;
     settle(invoice, loadedState(invoice));
   }
   for (const [month, { values, payments }] of write) {

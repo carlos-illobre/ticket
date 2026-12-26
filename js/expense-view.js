@@ -1,7 +1,7 @@
 // La grilla de gastos del mes y los formularios para cargarla.
 import { $, button, el, empty, icon, isEmpty, money, monthName, notice, percent, shortDate, toast } from './dom.js';
 import {
-  dueDate, dueSoon, grid, isReserved, parseAmount, parseTable, PAY, previousAmount, SEPARATOR, services, settings, SUPERMARKET, totalOf,
+  advise, discountOf, dueDate, dueSoon, grid, grossOf, isReserved, parseAmount, parseTable, PAY, previousAmount, refundOf, SEPARATOR, services, settings, SUPERMARKET, toPay, totalOf, YIELD,
 } from './expense-math.js';
 import * as expenses from './expenses.js';
 import { likelyColumns, missingMail, NOWHERE, planMail } from './mail.js';
@@ -42,38 +42,69 @@ const dueText = (days) => (days === 0 ? 'Vence hoy' : days === 1 ? 'Vence mañan
 
 export const countDue = (data) => dueSoon(data, todayDate()).length;
 
-/** Los avisos de lo que vence hoy o mañana (y lo vencido hace poco). null si no hay nada. */
-export function dueCard(data, context) {
-  const list = dueSoon(data, todayDate());
+/** «Pagalo con Claro Pay y Ualá: te devuelven $ 1.500,00 y sale de tu cuenta el 9/2/27.» */
+function adviceLine(data, item) {
+  const advice = advise(data, item, todayDate());
+  if (!advice) return null;
+  const { via, percent, cap, refund, card, gain } = advice;
+  const node = el('span', undefined, 'advice');
+  const how = [percent && (via || 'el medio con reintegro'), card?.header].filter(Boolean).join(' y ');
+  const why = [
+    percent && (refund ? `te devuelven $ ${money.format(refund)}` : `te devuelven el ${percent}%${cap ? `, hasta $ ${money.format(cap)}` : ''}`),
+    card && `sale de tu cuenta el ${shortDate(card.due)}`,
+  ].filter(Boolean).join(' y ');
+  node.append(icon('lightbulb', 'icon-s'), el('b', `Conviene ${how}:`), el('span', why));
+  if (gain > refund + 0.5 && settings(data, YIELD).percent) node.append(el('span', `Te ahorra unos $ ${money.format(Math.round(gain))} en total`, 'quieter'));
+  return node;
+}
+
+/** Lo que falta pagar. Sin `all`, solo lo que vence hoy o mañana (y lo vencido hace poco). null si no hay nada. */
+export function dueCard(data, context, all = false) {
+  const list = (all ? toPay : dueSoon)(data, todayDate());
   if (!list.length) return null;
-  const node = el('section', undefined, 'list due');
-  node.setAttribute('aria-label', 'Vencimientos');
-  for (const { header, month, pay, amount, days } of list) {
+  const node = el('section', undefined, `list due${list.some(({ days }) => days <= 1) ? ' near' : ''}`);
+  node.setAttribute('aria-label', all ? 'Por pagar' : 'Vencimientos');
+  for (const entry of list) {
+    const { header, month, amount, days } = entry;
+    const discount = discountOf(data, month, header);
     const item = el('div', undefined, 'item');
-    const tile = el('span', undefined, `tile ${days < 0 ? 'danger' : ''}`);
+    const tile = el('span', undefined, `tile ${days < 0 ? 'danger' : days > 1 ? 'muted' : ''}`);
     tile.append(icon(days < 0 ? 'clock-alert' : 'calendar-clock'));
     const main = el('span', undefined, 'main');
-    main.append(el('span', header, 't-row'),
-      el('span', [dueText(days), amount !== null && `$ ${money.format(amount)}`, pay === 'card' && 'podés pagarlo con tarjeta'].filter(Boolean).join(' · '), 'quiet'));
-    const done = button('Pagado', 'check', 'sm', async () => {
-      done.disabled = true;
-      try {
-        await context.ensure();
-        await expenses.markPaid(month, header, todayDate());
-        context.changed();
-        toast(`${header}: pagado`, { label: 'Deshacer', onClick: async () => {
-          try {
-            await context.ensure();
-            await expenses.markPaid(month, header, null);
-            context.changed();
-          } catch (error) { context.problem(error.message); }
-        } });
-      } catch (error) {
-        done.disabled = false;
-        context.problem(error.message);
-      }
-    });
-    item.append(tile, main, done);
+    const facts = [days > 1 ? `Vence el ${shortDate(entry.due)}` : dueText(days),
+      amount === null ? 'falta el importe' : discount ? `$ ${money.format(amount + discount)} − $ ${money.format(discount)} = $ ${money.format(amount)}` : `$ ${money.format(amount)}`];
+    const advice = adviceLine(data, { ...entry, amount: amount === null ? null : amount + (discount ?? 0) });
+    if (!advice && entry.pay === 'card') facts.push('podés pagarlo con tarjeta');
+    main.append(...[el('span', header, 't-row'), el('span', facts.join(' · '), 'quiet'), advice].filter(Boolean));
+    const act = (label, name, task, message, undo) => {
+      const control = button(label, name, 'sm', async () => {
+        control.disabled = true;
+        try {
+          await context.ensure();
+          await task();
+          context.changed();
+          toast(message, undo && { label: 'Deshacer', onClick: async () => {
+            try {
+              await context.ensure();
+              await undo();
+              context.changed();
+            } catch (error) { context.problem(error.message); }
+          } });
+        } catch (error) {
+          control.disabled = false;
+          context.problem(error.message);
+        }
+      });
+      return control;
+    };
+    const actions = el('span', undefined, 'wrap due-actions');
+    if (amount === null) actions.append(button('Cargar', 'pencil', 'sm', () => context.editMonth(month, header)));
+    if (discount) {
+      actions.append(act('Sin reintegro', 'x', () => expenses.saveMonth(month, { [header]: Math.round((amount + discount) * 100) / 100 }, { [header]: { discount: null } }),
+        `${header}: sin descuento`, () => expenses.saveMonth(month, { [header]: amount }, { [header]: { discount } })));
+    }
+    actions.append(act('Pagado', 'check', () => expenses.markPaid(month, header, todayDate()), `${header}: pagado`, () => expenses.markPaid(month, header, null)));
+    item.append(tile, main, actions);
     node.append(item);
   }
   return node;
@@ -143,7 +174,7 @@ function mailCards(data, context) {
 
 /**
  * Dibuja la sección. `supermarket` es un Map de mes → total de tickets;
- * `context` trae { ensure, changed, problem, openSummary }.
+ * `context` trae { ensure, changed, problem, openSummary, editMonth }.
  */
 export function renderExpenses(container, data, supermarket, context) {
   const edit = (month, header) => openMonth(month, data, supermarket, context, header);
@@ -160,7 +191,8 @@ export function renderExpenses(container, data, supermarket, context) {
   head.append(button('Servicios', 'sliders-horizontal', 'btn-soft', manage), button('Cargar mes', 'plus', 'btn-primary', () => edit(today())));
 
   const issues = data.issues.length > 0 && notice('urgent', 'triangle-alert', `Hay datos de tu planilla que no se están sumando: ${data.issues.slice(0, 3).join('; ')}${data.issues.length > 3 ? ` y ${data.issues.length - 3} más` : ''}.`);
-  const due = dueCard(data, context);
+  context.editMonth = edit;
+  const due = dueCard(data, context, true);
   const mail = mailCards(data, context);
   if (document.body.classList.contains('phone')) {
     const redraw = () => renderExpenses(container, data, supermarket, context);
@@ -396,8 +428,11 @@ function openMonth(month, data, supermarket, context, focus) {
   const written = (value) => (isEmpty(value) ? '' : money.format(value));
   const states = new Map(); // vencimiento y pago de cada importe
   const payment = (header) => ({ due: null, paid: null, ...data.payments.get(`${month}|${header}`) });
+  const discounts = new Map(); // el descuento de cada importe; en el campo de arriba va la factura completa
+  const gross = (header) => grossOf(data, month, header);
+  const discounted = ([header, input]) => input.value !== written(discountOf(data, month, header) || null);
   const changedState = ([header, { due, paid }]) => due.value !== (dueDate(data, header, month) ?? '') || paid.checked !== Boolean(payment(header).paid);
-  const dirty = () => [...inputs].some(([header, input]) => input.value !== written(current[header])) || [...states].some(changedState);
+  const dirty = () => [...inputs].some(([header, input]) => input.value !== written(gross(header))) || [...states].some(changedState) || [...discounts].some(discounted);
 
   const total = el('b', undefined, 'num');
   const steps = [];
@@ -406,7 +441,13 @@ function openMonth(month, data, supermarket, context, focus) {
     for (const [header, input] of inputs) {
       const amount = parseAmount(input.value);
       input.classList.toggle('is-invalid', Number.isNaN(amount));
-      values[header] = amount;
+      const less = discounts.get(header);
+      // El reintegro habitual se calcula solo hasta que alguien toca ese campo.
+      if (less && !less.touched) less.value = written(refundOf(settings(data, header), amount) || null);
+      const off = less ? parseAmount(less.value) : 0;
+      less?.classList.toggle('is-invalid', Number.isNaN(off));
+      if (less) less.net.textContent = off > 0 && amount > 0 ? `Pagás ${money.format(amount - off)}` : '';
+      values[header] = amount - (off || 0);
     }
     total.textContent = money.format(totalOf(data, values, market));
     for (const step of steps) step.disabled = step.dataset.off === 'true' || dirty(); // no se pierde lo escrito
@@ -438,7 +479,7 @@ function openMonth(month, data, supermarket, context, focus) {
       label.htmlFor = input.id;
       input.inputMode = 'decimal';
       input.autocomplete = 'off';
-      input.value = written(current[header]);
+      input.value = written(gross(header));
       input.addEventListener('input', refresh);
       input.addEventListener('change', () => {
         const amount = parseAmount(input.value);
@@ -447,8 +488,10 @@ function openMonth(month, data, supermarket, context, focus) {
       });
       inputs.set(header, input);
       row.append(label, input);
+      const rule = settings(data, header);
       const before = previousAmount(data.rows, header, month);
-      if (before !== null) {
+      // Con reintegro, el importe anterior puede estar ya descontado: repetirlo restaría dos veces.
+      if (before !== null && !rule.percent) {
         const repeat = el('button', `Repetir ${money.format(before)}`, 'link repeat');
         repeat.type = 'button';
         repeat.setAttribute('aria-label', `Repetir ${money.format(before)} en ${header}`);
@@ -456,7 +499,25 @@ function openMonth(month, data, supermarket, context, focus) {
         row.append(repeat);
       }
       group.append(row);
-      const { pay } = settings(data, header);
+      const noted = discountOf(data, month, header);
+      if (focus || rule.percent || noted) {
+        const less = el('input', undefined, 'input num');
+        less.id = `discount-${discounts.size}`;
+        less.inputMode = 'decimal';
+        less.autocomplete = 'off';
+        less.value = written(noted || null);
+        // Lo que ya estaba cargado no se cambia solo.
+        less.touched = noted !== null || !isEmpty(current[header]);
+        less.addEventListener('input', () => { less.touched = true; refresh(); });
+        const text = el('label', rule.percent ? `Reintegro (${rule.percent}%)` : 'Descuento');
+        text.htmlFor = less.id;
+        less.net = el('span', '', 'quiet repeat');
+        const line = el('div', undefined, 'amount less');
+        line.append(text, less, less.net);
+        discounts.set(header, less);
+        group.append(line);
+      }
+      const { pay } = rule;
       if (focus && pay === 'auto') group.append(el('span', 'Se debita solo de la tarjeta.', 'quiet'));
       else if (focus) {
         const due = el('input', undefined, 'input');
@@ -490,6 +551,7 @@ function openMonth(month, data, supermarket, context, focus) {
 
   submit = () => {
     const changes = {};
+    const offs = {};
     for (const [header, input] of inputs) {
       const amount = parseAmount(input.value);
       if (Number.isNaN(amount)) {
@@ -497,13 +559,22 @@ function openMonth(month, data, supermarket, context, focus) {
         fail(`No entiendo el importe de ${header}. Escribilo como 1.234,50.`);
         return;
       }
-      if (input.value !== written(current[header]) && amount !== (current[header] ?? null)) changes[header] = amount;
+      const less = discounts.get(header);
+      const off = less ? parseAmount(less.value) ?? 0 : 0;
+      if (Number.isNaN(off) || off < 0 || (off && off > (amount ?? 0))) {
+        less.focus();
+        fail(`El descuento de ${header} tiene que ser un importe menor al de la factura.`);
+        return;
+      }
+      const net = amount === null ? null : Math.round((amount - off) * 100) / 100;
+      if (net !== (current[header] ?? null)) changes[header] = net;
+      if (less && off !== (discountOf(data, month, header) ?? 0)) offs[header] = { discount: off || null };
     }
-    const payments = {};
+    const payments = { ...offs };
     for (const [header, { due, paid }] of [...states].filter(changedState)) {
       const before = payment(header);
       const usual = due.value === (dueDate(data, header, month) ?? '');
-      payments[header] = { due: usual ? before.due : due.value || null, paid: paid.checked ? before.paid ?? todayDate() : null };
+      payments[header] = { ...payments[header], due: usual ? before.due : due.value || null, paid: paid.checked ? before.paid ?? todayDate() : null };
     }
     if (!Object.keys(changes).length && !Object.keys(payments).length) {
       dialog.close();
@@ -550,6 +621,26 @@ function openServices(context) {
   box.addEventListener('change', () => run(async () => { await context.ensure(); await expenses.saveSupermarket(box.checked); }, () => { context.changed(); openServices(context); }));
   const marketNote = el('div', undefined, 'field');
   marketNote.append(market, el('span', 'Dejalo sin marcar si lo pagás con tarjeta: ya viene en ese resumen.', 'quiet'));
+  const rate = el('input', undefined, 'input num');
+  rate.id = 'yield';
+  rate.inputMode = 'decimal';
+  rate.autocomplete = 'off';
+  rate.placeholder = '% anual';
+  rate.value = String(settings(expenses.data, YIELD).percent ?? '').replace('.', ',');
+  const rateLabel = el('label', 'Rinde tu dinero');
+  rateLabel.htmlFor = rate.id;
+  const rateRow = el('div', undefined, 'amount');
+  rateRow.append(rateLabel, rate);
+  const yieldField = el('div', undefined, 'field');
+  yieldField.append(rateRow, el('span', 'La tasa anual (TNA) de tu cuenta remunerada. Con ella, la app compara un descuento contra pagar más tarde. Vale si pagás el total de la tarjeta todos los meses.', 'quiet'));
+  rate.addEventListener('change', () => {
+    const value = rate.value.trim() ? parseAmount(rate.value.replace('%', '')) : null;
+    if (Number.isNaN(value) || (value !== null && !(value > 0 && value <= 100))) {
+      fail('La tasa va de 0 a 100.');
+      return;
+    }
+    run(async () => { await context.ensure(); await expenses.saveYield(value); }, () => { context.changed(); openServices(context); });
+  });
   const link = el('a', undefined, 'btn btn-plain');
   link.href = expenses.url();
   link.target = '_blank';
@@ -557,7 +648,7 @@ function openServices(context) {
   link.append(icon('file-spreadsheet', 'icon-s'), el('span', 'Abrir planilla'));
   const tools = el('div', undefined, 'wrap');
   tools.append(link, button('Pegar mi planilla', 'clipboard-list', 'btn-plain', () => openImport(context)));
-  show('Servicios', [list, marketNote, tools], el('span', undefined, 'spacer'), button('Agregar', 'plus', 'btn-primary', () => openService(null, context)));
+  show('Servicios', [list, marketNote, yieldField, tools], el('span', undefined, 'spacer'), button('Agregar', 'plus', 'btn-primary', () => openService(null, context)));
 }
 
 /** Alta y edición. `existing` es { service, columns } o null. */
@@ -576,7 +667,7 @@ function openService(existing, context) {
   name.maxLength = 40;
   name.autocomplete = 'off';
 
-  const chosen = existing ? settings(expenses.data, before[0]) : { pay: 'manual', adds: true };
+  const chosen = settings(expenses.data, before[0] ?? '');
   let { pay } = chosen;
   const adds = el('input');
   adds.type = 'checkbox';
@@ -600,6 +691,44 @@ function openService(existing, context) {
   const payment = el('div', undefined, 'field');
   payment.append(el('span', 'Cómo se paga', 'label'), ways, payHelp, addsLabel);
 
+  // Reintegro habitual y datos de la tarjeta: plegados, porque la mayoría no los usa.
+  const small = (label, value, { mode = 'decimal', placeholder = '' } = {}) => {
+    const input = el('input', undefined, `input${mode === 'text' ? '' : ' num'}`);
+    input.value = value ?? '';
+    input.inputMode = mode;
+    input.placeholder = placeholder;
+    input.autocomplete = 'off';
+    const row = el('label', undefined, 'amount');
+    row.append(el('span', label), input);
+    return { row, input };
+  };
+  const fold = (heading, summary, open, ...content) => {
+    const node = el('details', undefined, 'disclosure');
+    node.open = open;
+    const top = el('summary', heading);
+    if (summary) top.append(el('span', summary, 'sum-val'));
+    const inner = el('div', undefined, 'disclosure-body stack');
+    inner.append(...content);
+    node.append(top, inner);
+    return node;
+  };
+  const percentField = small('Porcentaje', chosen.percent ? String(chosen.percent).replace('.', ',') : '', { placeholder: '%' });
+  const capField = small('Tope por factura', chosen.cap ? money.format(chosen.cap) : '', { placeholder: 'Sin tope' });
+  const viaField = small('Pagando con', chosen.via, { mode: 'text', placeholder: 'Ej.: Claro Pay' });
+  viaField.input.maxLength = 40;
+  const viaCard = el('input');
+  viaCard.type = 'checkbox';
+  viaCard.checked = chosen.viaCard;
+  const viaCardLabel = el('label', undefined, 'check');
+  viaCardLabel.append(viaCard, 'También vale pagando ahí con tarjeta de crédito');
+  const refund = fold('Reintegro habitual', chosen.percent ? `${chosen.percent}% con ${chosen.via || 'su app'}` : '', Boolean(chosen.percent),
+    el('span', 'Se descuenta solo de cada factura. Si un mes no te lo dan, lo sacás desde ese mes.', 'quiet'),
+    percentField.row, capField.row, viaField.row, viaCardLabel);
+  const closeField = small('Cierra el día', chosen.close, { mode: 'numeric', placeholder: 'día' });
+  const cardFold = fold('Es una tarjeta de crédito', chosen.close ? `Cierra el ${chosen.close}` : '', Boolean(chosen.close),
+    el('span', 'Con el cierre y el vencimiento, la app te dice con qué tarjeta te conviene pagar cada servicio.', 'quiet'), closeField.row);
+  closeField.input.addEventListener('input', () => refresh());
+
   const parts = el('div', undefined, 'stack');
   const warning = el('div');
   const save = primary('Guardar');
@@ -609,7 +738,7 @@ function openService(existing, context) {
     const rows = [...parts.children];
     payHelp.textContent = { manual: 'Lo pagás vos. Te aviso cuando está por vencer.', card: 'Lo pagás vos, y podés con tarjeta. Te aviso cuando está por vencer.', auto: 'Se debita solo de la tarjeta. No aviso el vencimiento.' }[pay];
     for (const row of rows) {
-      row.querySelector('.day').hidden = pay === 'auto';
+      row.querySelector('.day').hidden = pay === 'auto' && !closeField.input.value;
       row.querySelector('button').hidden = rows.length === 1;
       row.querySelector('input').placeholder = rows.length === 1 ? 'Un solo importe, sin nombre' : 'Depto 1, cochera…';
     }
@@ -652,9 +781,9 @@ function openService(existing, context) {
     button('Agregar importe', 'plus', 'btn-soft sm', () => addPart(null, '').focus()));
 
   const clean = (text) => text.trim().replace(/\s+/g, ' ').replaceAll(SEPARATOR.trim(), '-');
-  const store = (list) => run(async () => {
+  const store = (list, extra = {}) => run(async () => {
     await context.ensure();
-    await expenses.saveService(clean(name.value), list, before, { pay, adds: adds.checked });
+    await expenses.saveService(clean(name.value), list, before, extra);
   }, () => {
     context.changed();
     openServices(context);
@@ -668,7 +797,15 @@ function openService(existing, context) {
     else if (list.length > 1 && names.includes('')) fail('Ponele un nombre a cada importe, para distinguirlos.');
     else if (new Set(names).size < names.length) fail('Hay dos importes con el mismo nombre.');
     else if (list.some(({ day }) => day !== null && !(Number.isInteger(day) && day >= 1 && day <= 31))) fail('El día de vencimiento va del 1 al 31.');
-    else store(list);
+    else {
+      const number = (input) => (input.value.trim() ? parseAmount(input.value.replace('%', '')) : null);
+      const [percent, cap, close] = [percentField, capField, closeField].map(({ input }) => number(input));
+      if (Number.isNaN(percent) || (percent !== null && !(percent > 0 && percent <= 100))) fail('El porcentaje del reintegro va de 0 a 100.');
+      else if (Number.isNaN(cap) || (cap !== null && cap <= 0)) fail('No entiendo el tope del reintegro.');
+      else if (close !== null && !(Number.isInteger(close) && close >= 1 && close <= 31)) fail('El día de cierre va del 1 al 31.');
+      else if (close !== null && !list[0].day) fail('Falta el día en que vence la tarjeta.');
+      else store(list, { pay, adds: adds.checked, percent, cap, close, via: clean(viaField.input.value), viaCard: viaCard.checked });
+    }
   };
 
   // Borrar el servicio entero: si tiene importes, primero avisa cuántos.
@@ -682,7 +819,7 @@ function openService(existing, context) {
     }
     store([]);
   });
-  show(existing ? existing.service : 'Nuevo servicio', [field('Nombre', name), payment, group, warning], remove, el('span', undefined, 'spacer'), save);
+  show(existing ? existing.service : 'Nuevo servicio', [field('Nombre', name), payment, group, refund, cardFold, warning], remove, el('span', undefined, 'spacer'), save);
   if (!existing) name.focus();
 }
 

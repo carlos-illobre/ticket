@@ -2,7 +2,9 @@
 // importe. Un servicio con varios importes usa una columna para cada uno,
 // titulada «Metrogas · Depto 1». Otras dos hojas guardan cómo se paga cada
 // columna y los vencimientos; en esas, el orden de las columnas es fijo.
-import { joinHeader, isReserved, monthId, parseAmount, parseMonth, PAY, services, settings, splitHeader, SUPERMARKET } from './expense-math.js';
+import {
+  joinHeader, isReserved, monthId, parseAmount, parseMonth, PAY, refundOf, services, settings, splitHeader, SUPERMARKET, YIELD,
+} from './expense-math.js';
 import { accountKey, keptState, planMail } from './mail.js';
 import { ensureTabs, fromSerial, HEADER_FIELDS, headerCell, SHEETS, sheetUrl, spreadsheet, toSerial, update } from './files.js';
 import { api, AuthError } from './google.js';
@@ -10,11 +12,11 @@ import { normalize } from './stats.js';
 
 const TAB = 'Gastos';
 const MONTH = 'Mes';
-const CONFIG = { title: 'Servicios', headers: ['Columna', 'Pago', 'Suma al total', 'Vence el día'] };
+const CONFIG = { title: 'Servicios', headers: ['Columna', 'Pago', 'Suma al total', 'Vence el día', 'Cierra el día', 'Reintegro %', 'Tope', 'Reintegro con', 'Acepta tarjeta'] };
 // «Correo» la llena apps-script/facturas.gs, en este orden; la app escribe solo el estado.
 const MAIL = { title: 'Correo', headers: ['ID', 'Fecha', 'De', 'Asunto', 'Texto', 'Estado'] };
 const ACCOUNTS = { title: 'Cuentas', headers: ['Empresa', 'Cuenta', 'Detalle', 'Columna'] };
-const PAYMENTS = { title: 'Pagos', headers: ['Mes', 'Columna', 'Vence', 'Pagado'] };
+const PAYMENTS = { title: 'Pagos', headers: ['Mes', 'Columna', 'Vence', 'Pagado', 'Descuento'] };
 
 let file; // { id, sheetId, configId, paymentsId, mailId, accountsId }
 let opening;
@@ -58,6 +60,7 @@ export async function load() {
     throw error;
   }
   check();
+  if (await addTitles(response.valueRanges)) return load();
   const [amounts, config, payments, mail, accounts] = response.valueRanges.map(({ values }) => values ?? []);
   parse(amounts);
   parseConfig(config);
@@ -107,16 +110,32 @@ function parse([titles = [], ...body]) {
   places = { width: headers.length, month, columns, rows };
 }
 
+/** Las planillas de una versión anterior tienen menos columnas: les agrega los títulos que faltan. */
+async function addTitles([, config, payments]) {
+  const requests = [[CONFIG, config, file.configId], [PAYMENTS, payments, file.paymentsId]].flatMap(([{ headers }, { values: [titles = []] = [] }, sheetId]) => (
+    titles.length && titles.length < headers.length && titles.every((title, index) => title === headers[index])
+      ? [{ updateCells: { start: { sheetId, rowIndex: 0, columnIndex: titles.length }, fields: HEADER_FIELDS, rows: [{ values: headers.slice(titles.length).map(headerCell) }] } }] : []));
+  if (requests.length) await update(file.id, requests);
+  return requests.length > 0;
+}
+
 function checkTitles({ title, headers }, [titles = []]) {
   if (headers.some((header, index) => titles[index] !== header)) throw new Error(`En la hoja «${title}» de tu planilla de gastos, los títulos tienen que ser, en este orden: ${headers.join(', ')}.`);
 }
 
+const dayOf = (value) => (value >= 1 && value <= 31 ? Math.floor(value) : null);
+
 function parseConfig(table) {
   checkTitles(CONFIG, table);
-  data.config = new Map(table.slice(1).filter(([header]) => header).map(([header, pay, adds, day]) => [String(header), {
+  data.config = new Map(table.slice(1).filter(([header]) => header).map(([header, pay, adds, day, close, percent, cap, via, viaCard]) => [String(header), {
     pay: Object.keys(PAY).find((key) => normalize(PAY[key]) === normalize(String(pay ?? ''))) ?? 'manual',
     adds: normalize(String(adds ?? '')) !== 'no',
-    day: day >= 1 && day <= 31 ? Math.floor(day) : null,
+    day: dayOf(day),
+    close: dayOf(close),
+    percent: percent > 0 && percent <= 100 ? Number(percent) : null,
+    cap: cap > 0 ? Number(cap) : null,
+    via: String(via ?? ''),
+    viaCard: normalize(String(viaCard ?? '')) === 'si',
   }]));
 }
 
@@ -125,8 +144,8 @@ const dateOf = (value) => (typeof value === 'number' ? fromSerial(value) : /^\d{
 function parsePayments(table) {
   checkTitles(PAYMENTS, table);
   data.payments = new Map();
-  table.slice(1).forEach(([month, header, due, paid], index) => {
-    if (dateOf(month) && header) data.payments.set(`${dateOf(month).slice(0, 7)}|${header}`, { row: index + 1, due: dateOf(due), paid: dateOf(paid) });
+  table.slice(1).forEach(([month, header, due, paid, discount], index) => {
+    if (dateOf(month) && header) data.payments.set(`${dateOf(month).slice(0, 7)}|${header}`, { row: index + 1, due: dateOf(due), paid: dateOf(paid), discount: typeof discount === 'number' ? discount : null });
   });
 }
 
@@ -172,20 +191,23 @@ const insertColumns = (index, headers) => [
 const textCell = (value) => ({ userEnteredValue: { stringValue: value } });
 const dateCell = (value) => (value ? { userEnteredValue: { numberValue: toSerial(value) }, userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'yyyy-mm-dd' } } } : {});
 
+const numberCell = (value) => (value ? { userEnteredValue: { numberValue: value } } : {});
+
 /** Reescribe la hoja de servicios entera: son pocas filas. */
 const writeConfig = (config) => ({ updateCells: {
   range: { sheetId: file.configId, startRowIndex: 1, startColumnIndex: 0, endColumnIndex: CONFIG.headers.length },
   fields: 'userEnteredValue',
-  rows: [...config].map(([header, { pay, adds, day }]) => ({ values: [
-    textCell(header), textCell(PAY[pay]), textCell(adds ? 'Sí' : 'No'), day ? { userEnteredValue: { numberValue: day } } : {},
+  rows: [...config].map(([header, { pay, adds, day, close, percent, cap, via, viaCard }]) => ({ values: [
+    textCell(header), textCell(PAY[pay]), textCell(adds ? 'Sí' : 'No'), numberCell(day), numberCell(close),
+    numberCell(percent), numberCell(cap), textCell(via ?? ''), textCell(viaCard ? 'Sí' : ''),
   ] })),
 } });
 
-/** Vencimientos y pagos de un mes: { [título]: { due, paid } }. */
+/** Vencimientos, pagos y descuentos de un mes: { [título]: { due, paid, discount } }. Lo que no se nombra queda como estaba. */
 function writePayments(month, payments) {
-  return Object.entries(payments).map(([header, { due, paid }]) => {
-    const rows = [{ values: [monthCell(month), textCell(header), dateCell(due), dateCell(paid)] }];
-    const row = data.payments.get(`${month}|${header}`)?.row;
+  return Object.entries(payments).map(([header, change]) => {
+    const { row, due = null, paid = null, discount = null } = { ...data.payments.get(`${month}|${header}`), ...change };
+    const rows = [{ values: [monthCell(month), textCell(header), dateCell(due), dateCell(paid), discount ? amountCell(discount) : {}] }];
     return row
       ? { updateCells: { start: { sheetId: file.paymentsId, rowIndex: row, columnIndex: 0 }, fields: CELL_FIELDS, rows } }
       : { appendCells: { sheetId: file.paymentsId, fields: CELL_FIELDS, rows } };
@@ -229,7 +251,10 @@ export async function settleMail(question, amount = null) {
   await load();
   const { type, rows, month, column } = question;
   if (type === 'unreadable') await update(file.id, writeStates(rows.map((row) => ({ row, state: 'Descartado' }))));
-  else if (amount !== null) await update(file.id, writeMonth(month, { [column]: amount }, places));
+  else if (amount !== null) {
+    const discount = refundOf(settings(data, column), amount) || null;
+    await update(file.id, [...writeMonth(month, { [column]: Math.round((amount - (discount ?? 0)) * 100) / 100 }, places), ...writePayments(month, { [column]: { discount } })]);
+  }
   else {
     // El email no se cierra acá: puede traer otras facturas sin resolver.
     await update(file.id, rows.map((row) => {
@@ -243,13 +268,23 @@ export async function settleMail(question, amount = null) {
 
 export async function markPaid(month, header, paid) {
   await load();
-  await update(file.id, writePayments(month, { [header]: { due: data.payments.get(`${month}|${header}`)?.due ?? null, paid } }));
+  await update(file.id, writePayments(month, { [header]: { paid } }));
   await load();
 }
 
 export async function saveSupermarket(adds) {
   await load();
   await update(file.id, [writeConfig(new Map([...data.config, [SUPERMARKET, { ...settings(data, SUPERMARKET), adds }]]))]);
+  await load();
+}
+
+/** Cuánto rinde por año la plata, para comparar formas de pago. null la saca. */
+export async function saveYield(percent) {
+  await load();
+  const config = new Map(data.config);
+  config.delete(YIELD);
+  if (percent) config.set(YIELD, { ...settings(data, YIELD), percent });
+  await update(file.id, [writeConfig(config)]);
   await load();
 }
 
@@ -270,7 +305,7 @@ export const countAmounts = (headers) => data.rows.reduce((total, { values }) =>
  * `original` es el título que ya tenía la columna (o null si es nueva).
  * Las columnas de `before` que no estén en `parts` se borran con sus importes.
  */
-export async function saveService(service, parts, before, { pay, adds }) {
+export async function saveService(service, parts, before, chosen) {
   await load();
   if (before.some((header) => !places.columns.has(header))) throw new Error('La planilla cambió mientras editabas. Cerrá y volvé a intentar.');
   const next = parts.map(({ original, part, day }) => ({ original, day, header: joinHeader(service, part) }));
@@ -290,7 +325,7 @@ export async function saveService(service, parts, before, { pay, adds }) {
   // Lo elegido y los vencimientos siguen a la columna cuando cambia de nombre.
   requests.push(writeConfig(new Map([
     ...[...data.config].filter(([header]) => !before.includes(header)),
-    ...next.map(({ header, day }) => [header, { pay, adds, day }]),
+    ...next.map(({ header, day }) => [header, { ...chosen, day }]),
   ])));
   const renamed = new Map(next.filter(({ original }) => original).map(({ original, header }) => [original, header]));
   for (const { row, column } of data.accounts.values()) {

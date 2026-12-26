@@ -106,7 +106,26 @@ export const PAY = {
 };
 
 /** Lo elegido para una columna. Sin elegir: se paga a mano y suma; el supermercado no, porque viene en la tarjeta. */
-export const settings = (data, header) => data.config?.get(header) ?? { pay: 'manual', adds: header !== SUPERMARKET, day: null };
+const DEFAULTS = {
+  pay: 'manual', adds: true, day: null,
+  close: null, // si es una tarjeta de crédito, el día que cierra
+  percent: null, cap: null, via: '', viaCard: false, // el reintegro habitual: cuánto, hasta cuánto y con qué se paga
+};
+export const settings = (data, header) => ({ ...DEFAULTS, adds: header !== SUPERMARKET, ...data.config?.get(header) });
+
+const cents = (value) => Math.round(value * 100) / 100;
+
+/** Lo que devuelven por una factura, según la regla de ese servicio. */
+export const refundOf = ({ percent, cap }, amount) => (percent > 0 && amount > 0 ? cents(Math.min((amount * percent) / 100, cap ?? Infinity)) : 0);
+
+/** El descuento anotado ese mes; null si no hay nada anotado. En la grilla va lo que se paga, ya descontado. */
+export const discountOf = (data, month, header) => data.payments?.get(`${month}|${header}`)?.discount ?? null;
+
+/** El importe de la factura, sin descontar. */
+export function grossOf(data, month, header) {
+  const value = data.rows.find((row) => row.month === month)?.values[header];
+  return value === undefined ? null : cents(value + (discountOf(data, month, header) ?? 0));
+}
 
 /**
  * Las filas de la grilla, de la más nueva a la más vieja. Entran los meses con
@@ -158,14 +177,62 @@ export function dueDate(data, header, month) {
   if (own) return own;
   const { day } = settings(data, header);
   if (!day) return null;
+  return dayIn(month, day);
+}
+
+const dayIn = (month, day) => {
   const last = Number(shiftDay(`${shiftMonth(month, 1)}-01`, -1).slice(8));
   return `${month}-${String(Math.min(day, last)).padStart(2, '0')}`;
+};
+
+/** Pagando ese día, qué tarjeta vence más tarde: { header, due }. null si no hay tarjetas con cierre y vencimiento. */
+export function bestCard(data, date) {
+  const options = data.headers.map((header) => ({ header, ...settings(data, header) })).filter(({ close, day }) => close && day)
+    .map(({ header, close, day }) => {
+      const month = date.slice(0, 7);
+      // Lo que se paga el mismo día del cierre se cuenta en el resumen que cierra: es lo menos favorable.
+      const closing = date <= dayIn(month, close) ? month : shiftMonth(month, 1);
+      return { header, due: dueDate(data, header, day > close ? closing : shiftMonth(closing, 1)) };
+    });
+  return options.sort((a, b) => b.due.localeCompare(a.due))[0] ?? null;
+}
+
+/** Fila de la hoja de servicios donde se guarda cuánto rinde por año la plata sin gastar. */
+export const YIELD = 'Rendimiento';
+
+/**
+ * Con qué conviene pagar una factura: { via, percent, cap, refund, card, gain } o
+ * null si no hay nada que elegir. Con una tasa de rendimiento, gana la opción más
+ * barata en plata de hoy: un descuento chico puede valer menos que un mes más de
+ * plazo. Sin tasa, primero el descuento y después los días. `gain` es lo que se
+ * ahorra contra pagar todo el día del vencimiento.
+ */
+export function advise(data, { header, due, amount }, today) {
+  const rule = settings(data, header);
+  const rate = (settings(data, YIELD).percent ?? 0) / 100;
+  const date = due && due > today ? due : today; // conviene esperar al vencimiento
+  const card = bestCard(data, date);
+  const worth = (refund, paidOn) => {
+    const days = (Date.parse(paidOn) - Date.parse(date)) / DAY;
+    return cents(amount - (amount - refund) / (1 + (rate * days) / 365));
+  };
+  const none = { via: '', percent: null, cap: null, refund: 0, card: null };
+  const options = [];
+  if (rule.percent > 0) options.push({ ...none, via: rule.via, percent: rule.percent, cap: rule.cap, refund: refundOf(rule, amount), card: rule.viaCard ? card : null });
+  if (rule.pay === 'card' && card) options.push({ ...none, card });
+  if (!options.length) return null;
+  const valued = options.map((option) => ({ ...option, gain: amount > 0 ? worth(option.refund, option.card?.due ?? date) : 0 }));
+  // Orden estable: si empatan, o si no hay tasa o importe para comparar, queda primero el descuento.
+  return rate > 0 && amount > 0 ? valued.sort((a, b) => b.gain - a.gain)[0] : valued[0];
 }
 
 const OVERDUE = 10; // días que un vencido sigue a la vista
 
 /** Lo que hay que pagar a mano y vence hoy, mañana o venció hace poco. */
-export function dueSoon(data, today) {
+export const dueSoon = (data, today) => toPay(data, today).filter(({ days }) => days <= 1);
+
+/** Todo lo que falta pagar a mano y tiene vencimiento, hasta el del mes que viene. */
+export function toPay(data, today) {
   const month = today.slice(0, 7);
   const months = new Set([shiftMonth(month, -1), month, shiftMonth(month, 1), ...[...(data.payments?.keys() ?? [])].map((key) => key.slice(0, 7))]);
   const result = [];
@@ -175,7 +242,9 @@ export function dueSoon(data, today) {
     for (const which of months) {
       const due = dueDate(data, header, which);
       if (!due || data.payments?.get(`${which}|${header}`)?.paid) continue;
-      if (due < shiftDay(today, -OVERDUE) || due > shiftDay(today, 1)) continue;
+      if (due < shiftDay(today, -OVERDUE)) continue;
+      const loaded = data.rows.some((row) => row.month === which && row.values[header] !== undefined) || data.payments?.get(`${which}|${header}`)?.due;
+      if (which > month && !loaded && due > shiftDay(today, 1)) continue; // la del mes que viene, recién cuando llega
       const amount = data.rows.find((row) => row.month === which)?.values[header] ?? null;
       result.push({ header, month: which, due, pay, amount, days: (Date.parse(due) - Date.parse(today)) / DAY });
     }

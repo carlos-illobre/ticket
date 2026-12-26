@@ -512,6 +512,7 @@ const expenseContext = {
   changed: () => { expensesAt = Date.now(); renderData(); },
   problem: showProblem,
   openSummary: (month) => { selectMonth(month); location.hash = '#resumen'; },
+  editMonth: () => { location.hash = '#gastos'; }, // la sección de gastos lo reemplaza por el formulario
 };
 
 /** Los vencimientos, también al abrir la app y como número en el menú. */
