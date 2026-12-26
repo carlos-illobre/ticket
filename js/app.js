@@ -1,6 +1,7 @@
 import { $, button, el, empty, icon, isEmpty, money, monthName, notice, shortDate, toast } from './dom.js';
 import { readTicket, validDate } from './gemini.js';
 import * as google from './google.js';
+import { startSample, stopSample } from './login.js';
 import { knownNames, monthOf } from './stats.js';
 import * as store from './store.js';
 import { renderProduct, renderSummary } from './summary-view.js';
@@ -11,19 +12,32 @@ const MAX_SIDE = 3072; // px; suficiente para letra chica sin subir fotos enorme
 
 let photos = []; // { blob, url }; solo en memoria, se descartan al guardar el ticket
 let busy = false;
+let inside = false; // sin entrar con Google no se muestra nada
 let scan = null; // el ticket recién leído: { ticket, id, notice }
 
 /* ---------- API key ---------- */
 
-// Si el navegador bloquea localStorage, la key vive solo mientras la página esté abierta.
+// Cada cuenta tiene su API key en este navegador. Si se bloquea localStorage,
+// vive solo mientras la página esté abierta.
 let apiKey = '';
-try { apiKey = localStorage.getItem(KEY_STORAGE) || ''; } catch { /* sin almacenamiento */ }
+const keyName = () => `${KEY_STORAGE}:${google.email()}`;
+
+function loadKey() {
+  apiKey = '';
+  try {
+    const old = localStorage.getItem(KEY_STORAGE); // de cuando no había cuentas: queda para la primera que entre
+    if (old && !localStorage.getItem(keyName())) localStorage.setItem(keyName(), old);
+    localStorage.removeItem(KEY_STORAGE);
+    apiKey = localStorage.getItem(keyName()) || '';
+  } catch { /* sin almacenamiento */ }
+  showKey();
+}
 
 function setKey(value) {
   apiKey = value;
   try {
-    if (value) localStorage.setItem(KEY_STORAGE, value);
-    else localStorage.removeItem(KEY_STORAGE);
+    if (value) localStorage.setItem(keyName(), value);
+    else localStorage.removeItem(keyName());
   } catch { /* sin almacenamiento */ }
   showKey();
 }
@@ -188,8 +202,7 @@ async function saveScan({ checked = false, force = false } = {}) {
     if (scan === current) showScan();
   };
   const problem = checked ? null : mismatch(ticket);
-  if (!google.configured) return say(...(problem ? ['urgent', 'triangle-alert', problem] : []));
-  if (!google.signedIn()) return say('info', 'cloud-upload', 'Entrá con Google para guardarlo', small('Entrar', connect));
+  if (!google.signedIn()) return say('info', 'cloud-upload', 'Volvé a entrar con Google para guardarlo', small('Entrar', connect));
   if (!ticket.fecha_iso) return say('urgent', 'calendar', 'No se leyó la fecha. ¿De qué día es?', dateForm(ticket, { checked, force }));
   if (problem) return say('urgent', 'triangle-alert', problem, small('Guardar igual', () => saveScan({ checked: true })));
 
@@ -258,7 +271,7 @@ function newTicket() {
   dropPhotos();
   showScan();
   window.scrollTo(0, 0);
-  if (google.configured && left && !left.id && !left.saving) {
+  if (left && !left.id && !left.saving) {
     toast('Quedó sin guardar', { label: 'Volver', onClick: () => { scan = left; location.hash = ''; showScan(); } });
   }
 }
@@ -298,22 +311,92 @@ function connect() {
       if (!google.signedIn() || !google.email()) {
         const before = google.email();
         await google.signIn();
-        if (google.email() !== before) store.reset();
+        if (inside && google.email() !== before) leave(); // renovó el acceso con otra cuenta
       }
-      showAccount();
-      renderData();
+      enter();
       await refresh();
       if (scan && !scan.id && !scan.saving) saveScan();
     } catch (error) {
-      showProblem(error.message);
+      if (inside) showProblem(error.message);
+      else showLogin(error.message);
     } finally {
       connecting = null;
-      showAccount();
-      renderData();
+      if (inside) {
+        showAccount();
+        renderData();
+      }
     }
   })();
   return connecting;
 }
+
+/** Muestra la app con los datos de la cuenta que entró. */
+function enter() {
+  if (inside) return;
+  inside = true;
+  stopSample();
+  loadKey();
+  showAccount();
+  showInside();
+  route();
+}
+
+/** Olvida todo lo de la cuenta: no queda nada a la vista ni pasa a la siguiente. */
+function leave() {
+  inside = false;
+  store.reset();
+  loadError = '';
+  loadedAt = 0;
+  scan = null;
+  apiKey = '';
+  dropPhotos();
+  showScan();
+  showError('');
+  $('key-input').value = '';
+  for (const id of ['resumen', 'tickets', 'toasts', 'product-body']) $(id).replaceChildren();
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  if (location.hash) history.replaceState(null, '', location.pathname);
+}
+
+function showInside() {
+  $('login').hidden = inside;
+  $('nav').hidden = !inside;
+  $('open-settings').hidden = !inside;
+  document.body.classList.toggle('with-nav', inside);
+}
+
+function showLogin(message = '') {
+  const known = google.email();
+  $('login-known').hidden = !known;
+  $('login-known').textContent = known;
+  $('login-label').textContent = known ? 'Continuar' : 'Entrar con Google';
+  $('login-other').hidden = !known;
+  $('login-error').hidden = !message;
+  $('login-error-text').textContent = message;
+  showInside();
+  for (const id of ['escanear', 'resumen', 'tickets']) $(id).hidden = true;
+  startSample();
+}
+
+async function login() {
+  if (connecting) return;
+  $('login-error').hidden = true;
+  $('login-button').classList.add('is-busy');
+  $('login-button').append(el('span', undefined, 'spinner'));
+  try {
+    await connect();
+  } finally {
+    $('login-button').classList.remove('is-busy');
+    $('login-button').querySelector('.spinner').remove();
+  }
+}
+$('login-button').addEventListener('click', login);
+$('login-other').addEventListener('click', () => {
+  if (connecting) return;
+  google.signOut(); // sin cuenta recordada, Google deja elegir
+  showLogin();
+  login();
+});
 
 async function refresh() {
   try {
@@ -323,36 +406,28 @@ async function refresh() {
   } catch (error) {
     loadError = error instanceof google.AuthError ? '' : error.message;
   }
+  if (!inside) return;
   renderData();
   showAccount();
 }
 
 function showAccount() {
-  const inside = Boolean(google.email());
-  $('account-email').textContent = inside ? google.email() : 'Para guardar los tickets en una planilla de tu Drive.';
-  $('account-in').hidden = inside;
-  $('account-out').hidden = !inside;
+  $('account-email').textContent = google.email();
   $('sheet-link').hidden = !store.url();
   if (store.url()) $('sheet-link').href = store.url();
 }
 
-$('account-in').addEventListener('click', connect);
 $('account-out').addEventListener('click', () => {
   google.signOut();
-  store.reset();
-  // Lo guardado era de esa cuenta: no queda a la vista ni pasa a la siguiente.
-  if (scan?.id) scan = null;
-  if (scan) saveScan(); else showScan();
-  if (location.hash.startsWith('#tickets/')) location.replace('#tickets');
-  showAccount();
-  renderData();
-  $('settings').close();
-  toast('Saliste de tu cuenta');
+  leave();
+  showLogin();
+  window.scrollTo(0, 0);
 });
 
 /* ---------- Resumen y tickets ---------- */
 
 function renderData() {
+  if (!inside) return;
   const [view, id] = location.hash.slice(1).split('/');
   if (view !== 'resumen' && view !== 'tickets') return;
   const container = $(view);
@@ -361,7 +436,7 @@ function renderData() {
       ? empty('refresh-cw', 'Cargando…')
       : loadError
         ? empty('circle-alert', 'No se pudo abrir tu planilla', loadError, button('Reintentar', 'refresh-cw', 'btn-soft', connect))
-        : empty('cloud-upload', 'Entrá con Google', 'Tus tickets se guardan en una planilla de tu propio Drive. La app solo puede ver esa planilla.', button('Entrar', 'log-in', 'btn-primary', connect)));
+        : empty('cloud-upload', 'Volvé a entrar', 'Por seguridad, el acceso de Google dura una hora.', button('Entrar', 'log-in', 'btn-primary', connect)));
     return;
   }
   if (view === 'resumen') renderSummary(container, store.data, { openProduct, scan: () => { location.hash = ''; } });
@@ -424,7 +499,8 @@ function openProduct(key, name) {
 /* ---------- Navegación ---------- */
 
 function route() {
-  const view = google.configured ? location.hash.slice(1).split('/')[0] : '';
+  if (!inside) return;
+  const view = location.hash.slice(1).split('/')[0];
   const active = view === 'resumen' || view === 'tickets' ? view : 'escanear';
   for (const id of ['escanear', 'resumen', 'tickets']) $(id).hidden = id !== active;
   for (const link of $('nav').children) {
@@ -479,7 +555,6 @@ const showSize = () => document.body.classList.toggle('phone', narrow.matches);
 narrow.addEventListener('change', showSize);
 showSize();
 
-showKey();
 showPhotos();
 
 // Globo con el dato exacto de un gráfico: al pasar el mouse o al tocar.
@@ -504,12 +579,9 @@ document.addEventListener('pointerover', (event) => { if (event.pointerType === 
 document.addEventListener('click', showTip);
 window.addEventListener('scroll', hideTip, { passive: true });
 
-document.body.classList.toggle('with-nav', google.configured);
-$('nav').hidden = !google.configured;
-$('account').hidden = !google.configured;
-if (google.configured) {
-  showAccount();
-  google.prepare().catch(() => {}); // si falla, se reintenta al entrar
-  if (google.signedIn()) refresh();
-}
-route();
+google.prepare().catch(() => {}); // si falla, se reintenta al entrar
+google.onAccountChange(() => location.reload());
+if (google.signedIn() && google.email()) {
+  enter();
+  refresh();
+} else showLogin();

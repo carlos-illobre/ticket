@@ -1,7 +1,7 @@
 // Los tickets guardados: una planilla en el Drive de la persona, con una hoja de
 // tickets y otra de artículos. Las columnas se buscan por su título, así que se
 // pueden reordenar o sumar otras a mano.
-import { api } from './google.js';
+import { api, AuthError } from './google.js';
 import { normalize } from './stats.js';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
@@ -38,11 +38,13 @@ function toIso(value) {
 
 let file;    // { id, sheets: { [título]: { id, header } } }
 let opening; // una sola apertura a la vez, para no crear dos planillas
+let turn = 0; // cambia al salir: lo que estaba en camino era de otra cuenta y se descarta
 export let data = null; // { tickets, items }
 
 export const url = () => (file ? `https://docs.google.com/spreadsheets/d/${file.id}/edit` : null);
 
 export function reset() {
+  turn += 1;
   file = undefined;
   opening = undefined;
   data = null;
@@ -50,18 +52,26 @@ export function reset() {
 
 /** Busca la planilla (o la crea) y trae todo. */
 export async function load() {
+  const mine = turn;
+  const check = () => { if (mine !== turn) throw new AuthError('Se cambió de cuenta.'); };
   if (!file) {
     opening ??= open();
-    try { file = await opening; } finally { opening = undefined; }
+    const mineOpening = opening;
+    let opened;
+    try { opened = await mineOpening; } finally { if (opening === mineOpening) opening = undefined; }
+    check();
+    file = opened;
   }
   const ranges = [TICKETS, ITEMS].map(({ title }) => `ranges=${encodeURIComponent(`'${title}'`)}`).join('&');
   let response;
   try {
     response = await api(`${SHEETS}/${file.id}/values:batchGet?${ranges}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`);
   } catch (error) {
+    check();
     if (error.status === 400 || error.status === 404) file = undefined; // la borraron o le cambiaron las hojas: se busca otra vez
     throw error;
   }
+  check();
   const [tickets, items] = [TICKETS, ITEMS].map((sheet, index) => parse(sheet, response.valueRanges[index].values ?? []));
   data = { tickets, items };
   return data;
@@ -70,7 +80,6 @@ export async function load() {
 async function open() {
   const query = encodeURIComponent(`appProperties has { key='app' and value='${MARK.app}' } and trashed=false`);
   const { files } = await api(`${DRIVE}?q=${query}&orderBy=createdTime&pageSize=1&fields=files(id)`);
-  const isNew = !files.length;
   const id = files[0]?.id ?? (await api(`${DRIVE}?fields=id`, {
     method: 'POST',
     body: { name: 'Lector de tickets', mimeType: 'application/vnd.google-apps.spreadsheet', appProperties: MARK },
@@ -93,7 +102,12 @@ async function open() {
         } },
       ];
     });
-    if (isNew) requests.push({ deleteSheet: { sheetId: sheets[0].properties.sheetId } }); // la hoja vacía que trae
+    // La hoja que trae toda planilla nueva se saca, pero solo si está vacía.
+    if (missing.length === 2 && sheets.length === 1) {
+      const { sheetId, title } = sheets[0].properties;
+      const { values } = await api(`${SHEETS}/${id}/values/${encodeURIComponent(`'${title}'`)}`);
+      if (!values) requests.push({ deleteSheet: { sheetId } });
+    }
     await api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: { requests } });
   }
   return { id, sheets: Object.fromEntries([TICKETS, ITEMS].map(({ title }) => [title, { id: found[title] }])) };

@@ -6,15 +6,16 @@ App web que lee la foto de un ticket de supermercado con Gemini, lo guarda en un
 
 ## Uso
 
-1. Conseguí una API key gratis en [Google AI Studio](https://aistudio.google.com/apikey) y pegala en **Ajustes** (la rueda de arriba).
-2. Sacá una foto del ticket o elegí una imagen. Si es largo, usá varias fotos de arriba hacia abajo.
-3. Tocá **Leer ticket**.
+1. Entrá con tu cuenta de Google. Sin entrar no se ve nada, y cada cuenta ve solo su propia planilla.
+2. Conseguí una API key gratis en [Google AI Studio](https://aistudio.google.com/apikey) y pegala en **Ajustes** (la rueda de arriba).
+3. Sacá una foto del ticket o elegí una imagen. Si es largo, usá varias fotos de arriba hacia abajo.
+4. Tocá **Leer ticket**.
 
 ## Cómo funciona
 
 - Es HTML, CSS y JavaScript estático: sin servidor, dependencias ni compilación.
 - El navegador llama directamente a la API con el modelo `gemini-3.5-flash-lite` (constante `MODEL` en `js/gemini.js`).
-- La API key se guarda en el `localStorage` del navegador. No la escribas nunca en el código: el repositorio es público.
+- La API key se guarda en el `localStorage` del navegador, una por cuenta. No la escribas nunca en el código: el repositorio es público.
 - En la capa gratuita, Google puede usar las imágenes y las respuestas para mejorar sus productos.
 - El estilo sale de `kit/` (letras, colores, modo oscuro y componentes, copiado de la skill pancake-mockup); lo propio de la app está en `styles.css`.
 - Los tickets se guardan en la planilla «Lector de tickets», en el Drive de la cuenta con la que se entra. Tiene dos hojas, **Tickets** y **Artículos**. Se puede editar a mano, sumar columnas y reordenarlas, pero no cambiar los títulos de las que trae.
@@ -23,7 +24,7 @@ App web que lee la foto de un ticket de supermercado con Gemini, lo guarda en un
 
 ## Acceso con Google (una sola vez)
 
-Para guardar hace falta un ID de cliente de OAuth en `js/config.js`. Mientras esté vacío, la app lee tickets pero no los guarda.
+Para entrar hace falta un ID de cliente de OAuth en `js/config.js`.
 
 1. En [Google Cloud](https://console.cloud.google.com/projectcreate) creá un proyecto.
 2. Activá la [API de Google Sheets](https://console.cloud.google.com/apis/library/sheets.googleapis.com) y la [API de Google Drive](https://console.cloud.google.com/apis/library/drive.googleapis.com).

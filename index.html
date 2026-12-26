@@ -25,11 +25,50 @@
       <span class="theme-ico sun"><i class="icon" data-icon="sun"></i></span>
       <span class="theme-ico moon"><i class="icon" data-icon="moon"></i></span>
     </button>
-    <button id="open-settings" type="button" class="theme-btn" aria-label="Ajustes"><i class="icon" data-icon="settings"></i></button>
+    <button id="open-settings" type="button" class="theme-btn" hidden aria-label="Ajustes"><i class="icon" data-icon="settings"></i></button>
   </header>
 
   <main>
-    <div id="escanear">
+    <div id="login" class="login" hidden>
+      <section class="scene">
+        <h2>Sabé en qué se va la plata del súper</h2>
+        <p>Una foto del ticket y listo.</p>
+        <div class="sample card" aria-hidden="true">
+          <div class="card-body stack">
+            <div class="row"><span class="tile"><i class="icon" data-icon="receipt"></i></span><span class="t-section grow">Supermercado</span><span class="pill">Ejemplo</span></div>
+            <div id="sample-rows" class="amounts"></div>
+            <hr class="divider">
+            <div class="hero"><span class="hero-label">Total</span><span id="sample-total" class="hero-n num"></span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card gate" aria-label="Entrar">
+        <div class="card-body stack">
+          <span class="intro-icon"><i class="icon-xl" data-icon="receipt-text"></i></span>
+          <h2 class="t-title">Entrá con tu Gmail</h2>
+          <p class="quiet">Tus tickets se guardan en una planilla de tu propio Drive.</p>
+          <span id="login-known" class="pill lg brand-pill" hidden></span>
+          <div id="login-error" class="notice error" role="alert" hidden><i class="icon" data-icon="circle-alert"></i><span id="login-error-text" class="grow"></span></div>
+          <button id="login-button" type="button" class="btn btn-primary lg block"><i class="icon" data-icon="log-in"></i><span id="login-label">Entrar con Google</span></button>
+          <button id="login-other" type="button" class="btn btn-plain" hidden>Usar otra cuenta</button>
+          <a class="link" href="https://github.com/carlos-illobre/ticket#readme" target="_blank" rel="noopener">Conocer más</a>
+        </div>
+      </section>
+
+      <ul class="perks">
+        <li class="card"><span class="tile lg"><i class="icon" data-icon="chart-column"></i></span><span class="t-row">Gasto por mes</span><span class="quiet">Por rubro y por comercio</span></li>
+        <li class="card"><span class="tile lg"><i class="icon" data-icon="shopping-cart"></i></span><span class="t-row">Más comprados</span><span class="quiet">Por cantidad o por gasto</span></li>
+        <li class="card"><span class="tile lg"><i class="icon" data-icon="trending-up"></i></span><span class="t-row">Precios</span><span class="quiet">Cuánto cambió cada producto</span></li>
+      </ul>
+      <div class="seals">
+        <span class="pill lg"><i class="icon-s" data-icon="shield-check"></i>Solo ve su propia planilla</span>
+        <span class="pill lg"><i class="icon-s" data-icon="monitor-smartphone"></i>Celular y computadora</span>
+        <span class="pill lg"><i class="icon-s" data-icon="image-off"></i>No guarda las fotos</span>
+      </div>
+    </div>
+
+    <div id="escanear" hidden>
     <div id="capture" class="stack">
       <div id="key-missing" class="notice urgent" hidden>
         <i class="icon" data-icon="key-round"></i>
@@ -71,11 +110,10 @@
       <button type="button" class="close-x" aria-label="Cerrar"><i class="icon" data-icon="x"></i></button>
     </div>
     <div class="dialog-body">
-      <div id="account" class="stack" hidden>
+      <div id="account" class="stack">
         <h3 class="t-section">Cuenta de Google</h3>
         <span id="account-email" class="quiet"></span>
         <div class="wrap">
-          <button id="account-in" type="button" class="btn"><i class="icon-s" data-icon="log-in"></i><span>Entrar con Google</span></button>
           <a id="sheet-link" class="btn btn-soft" target="_blank" rel="noopener" hidden><i class="icon-s" data-icon="file-spreadsheet"></i><span>Abrir planilla</span></a>
           <button id="account-out" type="button" class="btn btn-plain"><i class="icon-s" data-icon="log-out"></i><span>Salir</span></button>
         </div>

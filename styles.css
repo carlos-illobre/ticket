@@ -8,6 +8,32 @@ main { padding-bottom: var(--s12); }
 .top h1 { margin: 0; font-size: 19px; }
 body.phone :is(main, .top) { padding-left: var(--pad); padding-right: var(--pad); }
 
+/* ---------------- La entrada: la escena oscura, también en modo claro, y la tarjeta para entrar ---------------- */
+.login { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: var(--s4); }
+.scene { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px); grid-template-rows: auto 1fr; gap: var(--s3) var(--s6); padding: var(--s10) var(--s8); border-radius: var(--radius-sheet); background: var(--float); color: var(--on-float); }
+.scene h2 { align-self: end; margin: 0; font: 600 40px/1.12 var(--font-display); letter-spacing: -.01em; text-wrap: balance; }
+.scene p { margin: 0; font-size: 17px; font-weight: 600; }
+.sample { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--ink); }
+.sample .amounts { height: 142px; align-content: start; }
+.gate { align-self: stretch; display: grid; align-content: center; border-radius: var(--radius-sheet); box-shadow: var(--shadow-2); }
+.gate .card-body { justify-items: center; padding: var(--s8) var(--s6); text-align: center; }
+.gate p { margin: 0; max-width: 30ch; }
+.gate .notice { width: 100%; text-align: left; }
+.gate .link { font-size: 14px; }
+.brand-pill { max-width: 100%; background: var(--brand-soft); color: var(--brand-text); }
+.perks { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); margin: 0; padding: 0; list-style: none; }
+.perks li { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s3); align-items: center; padding: var(--s4) var(--s5); }
+.perks .tile { grid-row: 1 / span 2; }
+.seals { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2); }
+@media (max-width: 980px) { .login { grid-template-columns: minmax(0, 1fr); } .gate { order: -1; } }
+body.phone .login { gap: var(--s3); }
+body.phone .scene { grid-template-columns: minmax(0, 1fr); padding: var(--s6) var(--s5); }
+body.phone .scene h2 { font-size: 30px; }
+body.phone .sample { grid-column: 1; grid-row: auto; margin-top: var(--s3); }
+body.phone .gate .card-body { padding: var(--s5); }
+body.phone .gate .intro-icon { display: none; }
+body.phone .perks { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+
 /* ---------------- Sacar la foto ---------------- */
 #capture { max-width: 520px; margin: var(--s5) auto 0; }
 body.phone #capture { margin-top: 0; }

@@ -5,8 +5,6 @@ import { GOOGLE_CLIENT_ID } from './config.js';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const STORAGE = 'ticket.google';
 
-export const configured = Boolean(GOOGLE_CLIENT_ID);
-
 /** Falta entrar (o volver a entrar: el permiso dura una hora). */
 export class AuthError extends Error {}
 
@@ -24,6 +22,16 @@ function remember(value) {
 export const email = () => session.email ?? '';
 export const signedIn = () => Boolean(session.token) && Date.now() < session.expires;
 export const signOut = () => remember({});
+
+/** Avisa si en otra pestaña se salió o se entró con otra cuenta. */
+export function onAccountChange(callback) {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE && event.key !== null) return;
+    let other = {};
+    try { other = JSON.parse(event.newValue) ?? {}; } catch { /* nada guardado */ }
+    if ((other.email ?? '') !== email()) callback();
+  });
+}
 
 let library;
 /** Carga la biblioteca de Google; conviene llamarla antes del clic, para que no bloqueen la ventana. */
