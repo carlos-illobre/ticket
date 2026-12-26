@@ -39,6 +39,21 @@ function changePill(change) {
 }
 
 /** «Automático» o «Tarjeta», con ícono: los mismos colores que la planilla de siempre. */
+/** Lo mismo que payPill, solo con el ícono: en la grilla el ancho lo marcan los importes. */
+function payIcon(pay) {
+  if (pay === 'manual') return null;
+  const pill = el('span', undefined, `pill sm only-icon ${pay === 'auto' ? 'success' : 'urgent'}`);
+  pill.dataset.tip = pay === 'auto' ? 'Débito automático' : 'Se puede pagar con tarjeta';
+  pill.setAttribute('role', 'img');
+  pill.setAttribute('aria-label', pill.dataset.tip);
+  pill.append(icon(pay === 'auto' ? 'refresh-cw' : 'credit-card', 'icon-s'));
+  return pill;
+}
+
+/** Títulos más cortos en la grilla; en la planilla y en el celular va el nombre completo. */
+const SHORT = { supermercado: 'Súper' };
+const LOGOS = { 'mercado pago': 'img/mercado-pago.svg' }; // de Simple Icons (CC0)
+
 function payPill(pay) {
   if (pay === 'manual') return null;
   const pill = el('span', undefined, `pill sm ${pay === 'auto' ? 'success' : 'urgent'}`);
@@ -218,10 +233,19 @@ export function renderExpenses(container, data, supermarket, context) {
   const table = el('table', undefined, 'table expenses');
   const top = table.createTHead().insertRow();
   const titled = (text, header) => {
-    const node = th(text, { scope: 'col' }, 'r start');
+    const short = SHORT[text.toLowerCase()];
+    const logo = LOGOS[text.toLowerCase()];
+    const node = th(logo ? undefined : short ?? text, { scope: 'col' }, 'r start');
+    if (short || logo) node.dataset.tip = text;
+    if (logo) {
+      const image = el('img', undefined, 'logo');
+      image.src = logo;
+      image.alt = text;
+      node.append(image);
+    }
     const { pay, adds } = settings(data, header);
     const marks = el('span', undefined, 'marks');
-    marks.append(...[payPill(pay), !adds && el('span', 'no suma', 'quieter')].filter(Boolean));
+    marks.append(...[payIcon(pay), !adds && el('span', 'no suma', 'quieter')].filter(Boolean));
     if (marks.childNodes.length) node.append(marks);
     return node;
   };
