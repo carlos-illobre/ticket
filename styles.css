@@ -155,7 +155,7 @@ body.phone .expense-head .btn { flex: 1; }
 .expenses :is(th, td) { padding: 8px 6px; vertical-align: top; }
 .expenses :is(th, td):first-child { padding-left: 12px; }
 .expenses thead th { vertical-align: bottom; white-space: normal; font-size: 11px; line-height: 14px; letter-spacing: .02em; }
-.expenses .logo { display: block; width: 26px; height: 26px; margin-left: auto; }
+.expenses .logo { display: block; width: 28px; height: 28px; margin-left: auto; padding: 3px; border: 1px solid var(--rule); border-radius: 8px; background: #fff; object-fit: contain; } /* blanco también en el modo oscuro: varios logos son azul oscuro */
 .expenses .only-icon { padding: 0 5px; }
 .expenses .start { border-left: 1px solid var(--rule); }
 /* El mes queda a la vista al deslizar la grilla de costado */

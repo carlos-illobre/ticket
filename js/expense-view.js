@@ -52,7 +52,13 @@ function payIcon(pay) {
 
 /** Títulos más cortos en la grilla; en la planilla y en el celular va el nombre completo. */
 const SHORT = { supermercado: 'Súper' };
-const LOGOS = { 'mercado pago': 'img/mercado-pago.svg' }; // de Simple Icons (CC0)
+// Los logos, de los sitios de cada empresa. Lo que no está acá va con su nombre.
+const LOGOS = {
+  'mercado pago': 'mercado-pago', ualá: 'uala', uala: 'uala', aysa: 'aysa', afip: 'arca', arca: 'arca', netflix: 'netflix', edesur: 'edesur',
+  osde: 'osde', metrogas: 'metrogas', personal: 'personal', claude: 'claude', claro: 'claro',
+};
+/** El logo de un servicio por su nombre o, si no, por la app que le da el reintegro («Claro Pay»). */
+const logoOf = (name, via) => LOGOS[name.toLowerCase()] ?? LOGOS[String(via ?? '').toLowerCase().replace(/ pay$/, '')];
 
 function payPill(pay) {
   if (pay === 'manual') return null;
@@ -233,17 +239,17 @@ export function renderExpenses(container, data, supermarket, context) {
   const table = el('table', undefined, 'table expenses');
   const top = table.createTHead().insertRow();
   const titled = (text, header) => {
+    const { pay, adds, via } = settings(data, header);
     const short = SHORT[text.toLowerCase()];
-    const logo = LOGOS[text.toLowerCase()];
+    const logo = logoOf(text, via);
     const node = th(logo ? undefined : short ?? text, { scope: 'col' }, 'r start');
     if (short || logo) node.dataset.tip = text;
     if (logo) {
       const image = el('img', undefined, 'logo');
-      image.src = logo;
+      image.src = `img/${logo}.png`;
       image.alt = text;
       node.append(image);
     }
-    const { pay, adds } = settings(data, header);
     const marks = el('span', undefined, 'marks');
     marks.append(...[payIcon(pay), !adds && el('span', 'no suma', 'quieter')].filter(Boolean));
     if (marks.childNodes.length) node.append(marks);
