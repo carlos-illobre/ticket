@@ -27,16 +27,37 @@ function revisar() {
       .flatMap((hilo) => hilo.getMessages())
       .filter((mensaje) => !conocidos.has(mensaje.getId()))
       .sort((a, b) => a.getDate() - b.getDate())
-      .map((mensaje) => [
+      .map((mensaje) => ({ mensaje, contenido: contenido(mensaje) }))
+      .filter((uno) => uno.contenido !== null)
+      .map(({ mensaje, contenido: copia }) => [
         mensaje.getId(),
         Utilities.formatDate(mensaje.getDate(), 'America/Argentina/Buenos_Aires', 'yyyy-MM-dd'),
-        mensaje.getFrom(), mensaje.getSubject(), texto(mensaje.getBody()), '',
+        mensaje.getFrom(), mensaje.getSubject(), copia, '',
       ].map(comoTexto));
     if (filas.length) hoja.getRange(hoja.getLastRow() + 1, 1, filas.length, filas[0].length).setValues(filas);
     console.log(`${filas.length} emails nuevos`);
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Lo que se guarda de un email: su texto o, si es un ticket de Carrefour, el PDF. null: todavía no se pudo bajar. */
+function contenido(mensaje) {
+  if (!/contactocarrefour\.com\.ar/i.test(mensaje.getFrom())) return texto(mensaje.getBody());
+  // El ticket no viene en el email, sino en su primer enlace, que al tiempo deja de andar.
+  const enlace = /href="(https:\/\/m\.contactocarrefour\.com\.ar\/x\/c\/[^"]+)"[^>]*>\s*<img/i.exec(mensaje.getBody());
+  if (enlace) {
+    try {
+      const respuesta = UrlFetchApp.fetch(enlace[1].replace(/&amp;/g, '&'), { muteHttpExceptions: true });
+      const bytes = respuesta.getContent();
+      const archivo = `PDF ${Utilities.base64Encode(bytes)}`;
+      if (respuesta.getResponseCode() === 200 && bytes[0] === 37 && bytes[1] === 80 && archivo.length < 49000) return archivo; // «%P»
+    } catch (error) {
+      console.warn(`No se pudo bajar un ticket: ${error.message}`);
+    }
+  }
+  // Durante dos días se vuelve a probar en cada pasada; después se avisa en la app.
+  return Date.now() - mensaje.getDate().getTime() < 2 * 86400000 ? null : 'No se pudo bajar el ticket.';
 }
 
 /** El apóstrofo hace que la planilla no interprete nada como fórmula, diga lo que diga el email. */

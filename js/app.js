@@ -6,6 +6,7 @@ import { readTicket, validDate } from './gemini.js';
 import * as google from './google.js';
 import { startSample, stopSample } from './login.js';
 import { knownNames, monthly } from './stats.js';
+import { isCarrefour, pdfText, readCarrefour } from './carrefour.js';
 import { closing, renderInvestments, renderReport } from './invest-view.js';
 import { movesToPrice } from './invest-math.js';
 import { journal } from './journal.js';
@@ -326,7 +327,8 @@ function small(label, onClick) {
   return node;
 }
 
-function methodForm(ticket, options) {
+/** `done` reemplaza lo que se hace al elegir. */
+function methodForm(ticket, options, done = () => saveScan(options)) {
   const form = el('form', undefined, 'row method-form');
   const select = el('select', undefined, 'select');
   select.required = true;
@@ -344,9 +346,62 @@ function methodForm(ticket, options) {
     event.preventDefault();
     if (!select.value) return;
     ticket.medio = select.value;
-    saveScan(options);
+    submit.disabled = true;
+    Promise.resolve(done()).finally(() => { submit.disabled = false; });
   });
   return form;
+}
+
+/* ---------- Tickets que llegan por email ---------- */
+
+let mailTickets = []; // { mail, ticket }; ticket null si no se pudo leer
+
+async function readMailTickets() {
+  const mails = (expenses.data?.mail ?? []).filter((mail) => !mail.state && isCarrefour(mail));
+  const known = store.data?.items ?? [];
+  mailTickets = await Promise.all(mails.map(async (mail) => ({ mail, ticket: readCarrefour(await pdfText(mail.text), known) })));
+}
+
+/** Los que esperan que se diga con qué se pagaron. */
+function showMailTickets() {
+  // Si son los mismos no se vuelven a dibujar: se perdería lo que se está eligiendo.
+  const key = mailTickets.map(({ mail }) => mail.id).join();
+  if ($('mail-tickets').dataset.key === key) return;
+  $('mail-tickets').dataset.key = key;
+  $('mail-tickets').replaceChildren(...mailTickets.map((pending) => {
+    const { mail, ticket } = pending;
+    const close = async (state) => {
+      await expenses.closeMail([mail.row], state);
+      mailTickets = mailTickets.filter((other) => other !== pending);
+    };
+    const attempt = (task) => async () => {
+      try {
+        await ensure();
+        await task();
+        renderData();
+      } catch (error) { showProblem(error.message); }
+    };
+    if (!ticket) {
+      return notice('urgent', 'mail', `Llegó un ticket de Carrefour del ${shortDate(mail.date)}, pero no lo pude leer. Escaneá el de papel.`, small('Listo', attempt(() => close('Descartado'))));
+    }
+    const save = async (options) => {
+      const { duplicate } = await store.save(ticket, options);
+      if (duplicate) {
+        askDuplicate(duplicate, ticket, attempt2);
+        return;
+      }
+      await close('Ticket');
+      toast('Ticket guardado');
+    };
+    // Si ya estaba (por una foto, por ejemplo): se reemplaza, o queda el que había.
+    const attempt2 = (accepted) => attempt(async () => {
+      if (accepted) await save({ replace: store.findDuplicate(store.data.tickets, ticket)?.id ?? null });
+      else { await close('Repetido'); toast('Quedó el que ya tenías'); }
+    })();
+    const count = ticket.articulos.length;
+    const text = `Ticket de Carrefour del ${shortDate(ticket.fecha_iso)}: $ ${money.format(ticket.total)}, ${count} ${count === 1 ? 'producto' : 'productos'}. ¿Con qué lo pagaste?`;
+    return notice('info', 'receipt', text, methodForm(ticket, null, attempt(() => save({}))), small('No guardar', attempt(() => close('Descartado'))));
+  }));
 }
 
 function dateForm(ticket, options) {
@@ -479,6 +534,8 @@ function leave() {
   expensesAt = 0;
   loadError = '';
   loadedAt = 0;
+  mailTickets = [];
+  delete $('mail-tickets').dataset.key;
   scan = null;
   apiKey = '';
   keyLoad = undefined;
@@ -487,7 +544,7 @@ function leave() {
   showScan();
   showError('');
   $('key-input').value = '';
-  for (const id of ['summary', 'gastos', 'inversiones', 'informe', 'diario', 'invest-body', 'ticket-detail', 'due', 'toasts', 'product-body', 'expense-body', 'expense-foot']) $(id).replaceChildren();
+  for (const id of ['summary', 'gastos', 'inversiones', 'informe', 'diario', 'invest-body', 'mail-tickets', 'ticket-detail', 'due', 'toasts', 'product-body', 'expense-body', 'expense-foot']) $(id).replaceChildren();
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   if (location.hash) history.replaceState(null, '', location.pathname);
 }
@@ -554,6 +611,7 @@ async function refreshExpenses() {
     await expenses.load();
     const added = await expenses.applyMail();
     if (added) toast(added === 1 ? 'Se cargó 1 factura de tu email' : `Se cargaron ${added} facturas de tu email`);
+    await readMailTickets();
     expensesError = '';
   } catch (error) {
     expensesAt = 0;
@@ -666,6 +724,7 @@ function showDue() {
   const count = expenses.data ? countDue(expenses.data) : 0;
   $('due-count').textContent = count || '';
   $('due-count').hidden = !count;
+  showMailTickets();
   $('due').replaceChildren(...(count ? [dueCard(expenses.data, expenseContext)] : []));
 }
 

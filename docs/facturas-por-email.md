@@ -52,6 +52,15 @@ La primera vez que llega una factura de un número de cliente, la app pregunta e
 
 Los lectores están en [`js/mail.js`](../js/mail.js). Para sumar otra empresa se agrega ahí: el script no cambia.
 
+## Tickets de Carrefour
+
+Carrefour manda el ticket digital como un enlace a un PDF, que al tiempo deja de andar. El script lo baja apenas llega y la app lo lee, sin IA: aparece en **Supermercado** y solo falta decir con qué se pagó.
+
+- Filtro en el Gmail principal: en **From**, `contactocarrefour.com.ar`; en **Subject**, `"ticket digital"`; y **Forward it to** la cuenta aparte.
+- Si el script se instaló antes de esto, hay que reemplazarlo por el actual y volver a ejecutar **instalar**: pide un permiso más, para conectarse a un servicio externo. Hasta que se acepte, no corre nada.
+- Si los productos y descuentos no suman el total del ticket, no lo carga y avisa.
+- Los productos se nombran como en el ticket, salvo que ya haya uno guardado con el mismo código de barras.
+
 ## Si algo falla
 
 | Qué pasa | Qué hacer |
