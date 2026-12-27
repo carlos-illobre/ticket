@@ -16,6 +16,8 @@ const CONFIG = { title: 'Servicios', headers: ['Columna', 'Pago', 'Suma al total
 // «Correo» la llena apps-script/facturas.gs, en este orden; la app escribe solo el estado.
 const MAIL = { title: 'Correo', headers: ['ID', 'Fecha', 'De', 'Asunto', 'Texto', 'Estado'] };
 const ACCOUNTS = { title: 'Cuentas', headers: ['Empresa', 'Cuenta', 'Detalle', 'Columna'] };
+// Cómo pedirle al script que revise los emails: lo escribe el script al conectarse.
+const CONNECTION = { title: 'Conexión', headers: ['Dato', 'Valor'] };
 const PAYMENTS = { title: 'Pagos', headers: ['Mes', 'Columna', 'Vence', 'Pagado', 'Descuento', 'Medio'] };
 
 let file; // { id, sheetId, configId, paymentsId, mailId, accountsId }
@@ -36,7 +38,7 @@ export function reset() {
 
 async function open() {
   const id = await spreadsheet('Gastos', 'lector-de-tickets-gastos');
-  const tabs = await ensureTabs(id, [{ title: TAB, headers: [MONTH], grid: { frozenColumnCount: 1 } }, CONFIG, PAYMENTS, MAIL, ACCOUNTS]);
+  const tabs = await ensureTabs(id, [{ title: TAB, headers: [MONTH], grid: { frozenColumnCount: 1 } }, CONFIG, PAYMENTS, MAIL, ACCOUNTS, CONNECTION]);
   return { id, sheetId: tabs[TAB], configId: tabs[CONFIG.title], paymentsId: tabs[PAYMENTS.title], mailId: tabs[MAIL.title], accountsId: tabs[ACCOUNTS.title] };
 }
 
@@ -52,7 +54,7 @@ export async function load() {
   }
   let response;
   try {
-    const ranges = [TAB, CONFIG, PAYMENTS, MAIL, ACCOUNTS].map((tab) => tab.title ?? tab).map((title) => `ranges=${encodeURIComponent(`'${title}'`)}`).join('&');
+    const ranges = [TAB, CONFIG, PAYMENTS, MAIL, ACCOUNTS, CONNECTION].map((tab) => tab.title ?? tab).map((title) => `ranges=${encodeURIComponent(`'${title}'`)}`).join('&');
     response = await api(`${SHEETS}/${file.id}/values:batchGet?${ranges}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`);
   } catch (error) {
     check();
@@ -61,12 +63,13 @@ export async function load() {
   }
   check();
   if (await addTitles(response.valueRanges)) return load();
-  const [amounts, config, payments, mail, accounts] = response.valueRanges.map(({ values }) => values ?? []);
+  const [amounts, config, payments, mail, accounts, connection] = response.valueRanges.map(({ values }) => values ?? []);
   parse(amounts);
   parseConfig(config);
   parsePayments(payments);
   parseMail(mail);
   parseAccounts(accounts);
+  data.connection = Object.fromEntries(connection.map(([name, value]) => [name, String(value ?? '')]));
   return data;
 }
 
@@ -381,4 +384,21 @@ export async function addTable({ headers, rows }) {
   if (requests.length) await update(file.id, requests);
   await load();
   return { saved, skipped };
+}
+
+/** Si ya se conectó el script que revisa los emails. */
+export const connected = () => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(data?.connection['Dirección'] ?? '');
+
+/** Le pide al script que copie los emails nuevos a la hoja «Correo». Devuelve cuántos copió. */
+export async function askForMail() {
+  let answer;
+  try {
+    // Sin encabezados propios: así el navegador no pregunta antes, que el script no sabe contestar.
+    const response = await fetch(data.connection['Dirección'], { method: 'POST', body: JSON.stringify({ clave: data.connection.Clave }) });
+    answer = await response.json();
+  } catch {
+    throw new Error('No pude hablar con el script de los emails. Fijate que esté implementado como aplicación web, con acceso para cualquier persona.');
+  }
+  if (answer.error) throw new Error(`El script de los emails avisó: ${answer.error}`);
+  return answer.nuevos;
 }

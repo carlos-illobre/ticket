@@ -3,7 +3,7 @@
 Las facturas se reenvían a una cuenta de Gmail aparte, y desde ahí un script copia su texto a la planilla «Gastos». La app lo lee y carga el importe y el vencimiento. Ni la app ni el script ven el correo principal.
 
 ```
-tu Gmail ──filtro──▶ cuenta aparte ──script, cada hora──▶ planilla «Gastos» ──▶ la app
+tu Gmail ──filtro──▶ cuenta aparte ──script, al tocar Actualizar──▶ planilla «Gastos» ──▶ la app
 ```
 
 ## 1. Reenviar solo las facturas
@@ -29,7 +29,19 @@ Todo esto, **con la cuenta aparte** (por ejemplo, en una ventana de incógnito):
 3. Reemplazá `PEGAR_ACA_EL_ID_DE_LA_PLANILLA` por el ID, sin sacar las comillas, y guardá.
 4. Arriba, elegí la función **instalar** y tocá **Ejecutar**.
 5. Aceptá los permisos. Google avisa que la app no está verificada, porque es un script propio: **Configuración avanzada → Ir a … (no seguro)**. El permiso es sobre el correo de la cuenta aparte.
-6. Abajo tiene que decir cuántos emails nuevos encontró. Desde ahí corre solo, una vez por hora.
+6. Abajo tiene que decir cuántos emails nuevos encontró.
+
+### Conectarlo con el botón Actualizar
+
+El script no revisa nada solo: lo hace cuando tocás **Actualizar** en la app.
+
+1. Arriba a la derecha, **Implementar → Nueva implementación**. En la rueda, elegí **Aplicación web**.
+2. **Ejecutar como**: yo. **Quién tiene acceso**: cualquier persona. Tocá **Implementar**.
+3. Abrí la dirección que te da, la que termina en `/exec`. Tiene que decir «Listo». Con eso la app ya sabe cómo llamarlo.
+
+«Cualquier persona» hace falta porque la app lo llama sin la sesión de esa cuenta. Quien no tenga la clave, que queda en la hoja `Conexión` de la planilla, no puede hacer que revise nada; y el script nunca devuelve el contenido de los emails, solo cuántos copió.
+
+Si más adelante cambiás el código: **Implementar → Gestionar implementaciones → lápiz → Versión: Nueva → Implementar**. La dirección sigue siendo la misma.
 
 ## 4. Decir de quién es cada factura
 
@@ -54,10 +66,10 @@ Los lectores están en [`js/mail.js`](../js/mail.js). Para sumar otra empresa se
 
 ## Tickets de Carrefour
 
-Carrefour manda el ticket digital como un enlace a un PDF, que al tiempo deja de andar. El script lo baja apenas llega y la app lo lee, sin IA: aparece en **Supermercado** y solo falta decir con qué se pagó.
+Carrefour manda el ticket digital como un enlace a un PDF, que al tiempo deja de andar. El script lo baja al tocar **Actualizar** y la app lo lee, sin IA: aparece en **Supermercado** y solo falta decir con qué se pagó.
 
 - Filtro en el Gmail principal: en **From**, `contactocarrefour.com.ar`; en **Subject**, `"ticket digital"`; y **Forward it to** la cuenta aparte.
-- Si el script se instaló antes de esto, hay que reemplazarlo por el actual y volver a ejecutar **instalar**: pide un permiso más, para conectarse a un servicio externo. Hasta que se acepte, no corre nada.
+- Si el script se instaló antes de esto, hay que reemplazarlo por el actual y volver a ejecutar **instalar**: pide un permiso más, para conectarse a un servicio externo. Después hay que publicar una versión nueva, como se explica arriba.
 - Si los productos y descuentos no suman el total del ticket, no lo carga y avisa.
 - Los productos se nombran como en el ticket, salvo que ya haya uno guardado con el mismo código de barras.
 
@@ -67,5 +79,6 @@ Carrefour manda el ticket digital como un enlace a un PDF, que al tiempo deja de
 |---|---|
 | «La planilla no tiene la hoja Correo» | Entrá una vez a **Gastos** en la app y volvé a ejecutar `instalar` |
 | «You do not have permission» o «No tienes permiso» | Falta compartir la planilla con la cuenta aparte como **Editor** |
-| Encuentra 0 emails | Fijate si llegaron a la cuenta aparte: el script mira los últimos 15 días |
-| Dejó de cargar | En script.google.com, **Ejecuciones** muestra el error de cada pasada |
+| Encuentra 0 emails | Fijate si llegaron a la cuenta aparte: la primera vez, el script mira los últimos 15 días; después, desde la última revisión |
+| Dejó de cargar | En script.google.com, **Ejecuciones** muestra el error de cada revisión |
+| «No pude hablar con el script» | Revisá la implementación: **Aplicación web**, ejecutar como vos y acceso para cualquier persona |

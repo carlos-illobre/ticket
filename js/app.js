@@ -553,6 +553,7 @@ function showInside() {
   $('login').hidden = inside;
   $('nav').hidden = !inside;
   $('open-settings').hidden = !inside;
+  $('update').hidden = !inside;
   document.body.classList.toggle('with-nav', inside);
 }
 
@@ -601,6 +602,30 @@ async function refresh() {
   renderData();
   showAccount();
 }
+
+/** El botón «Actualizar»: pide que se revisen los emails y vuelve a traer todo. */
+$('update').addEventListener('click', async () => {
+  const control = $('update');
+  if (control.classList.contains('is-busy')) return;
+  control.classList.add('is-busy');
+  let problem = '';
+  try {
+    await ensure();
+    await expenses.load();
+    if (expenses.connected()) {
+      const count = await expenses.askForMail();
+      toast(count ? `${count} ${count === 1 ? 'email nuevo' : 'emails nuevos'}` : 'No hay emails nuevos');
+    } else problem = 'Actualicé lo que ya estaba en tus planillas. Para que también revise los emails falta conectar el script: los pasos están en la guía «Cargar las facturas desde el email».';
+  } catch (error) { problem = error.message; }
+  // Aunque los emails fallen, se trae lo último de las planillas.
+  if (google.signedIn()) {
+    await refresh();
+    await refreshExpenses();
+    if (investments.data || INVESTING.includes(place().view)) await refreshInvestments();
+  }
+  control.classList.remove('is-busy');
+  if (problem && inside) showProblem(problem);
+});
 
 let expensesError = '';
 let expensesAt = 0;

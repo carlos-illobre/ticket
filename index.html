@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- La tarea, en una línea: sacarle una foto a un ticket, guardarlo y ver en qué se va la plata. -->
   <!-- La página solo puede conectarse con las API de Google (Gemini, Drive y Sheets): protege la API key y la cuenta. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; font-src 'self'; img-src 'self' blob: data:; frame-src https://accounts.google.com/gsi/; connect-src https://dolarapi.com https://api.argentinadatos.com https://data912.com https://data-api.binance.vision https://api.hyperliquid.xyz https://generativelanguage.googleapis.com https://accounts.google.com/gsi/ https://www.googleapis.com https://sheets.googleapis.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; font-src 'self'; img-src 'self' blob: data:; frame-src https://accounts.google.com/gsi/; connect-src https://script.google.com https://script.googleusercontent.com https://dolarapi.com https://api.argentinadatos.com https://data912.com https://data-api.binance.vision https://api.hyperliquid.xyz https://generativelanguage.googleapis.com https://accounts.google.com/gsi/ https://www.googleapis.com https://sheets.googleapis.com; base-uri 'none'; form-action 'none'">
   <title>Lector de tickets</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🧾%3C/text%3E%3C/svg%3E">
   <script src="kit/theme.js"></script>
@@ -22,6 +22,7 @@
       <a href="#inversiones" data-view="inversiones"><i class="icon" data-icon="trending-up"></i><span>Inversiones</span></a>
       <a href="#diario" data-view="diario"><i class="icon" data-icon="book-open"></i><span>Diario</span></a>
     </nav>
+    <button id="update" type="button" class="theme-btn update" hidden aria-label="Actualizar"><i class="icon" data-icon="refresh-cw"></i><span>Actualizar</span></button>
     <button id="theme" type="button" class="theme-btn" aria-label="Modo oscuro" aria-pressed="false">
       <span class="theme-ico sun"><i class="icon" data-icon="sun"></i></span>
       <span class="theme-ico moon"><i class="icon" data-icon="moon"></i></span>

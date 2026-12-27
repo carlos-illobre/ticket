@@ -97,6 +97,13 @@ body.phone #nav a[aria-current] .icon { background: var(--brand-soft); }
 body.phone.with-nav main { padding-bottom: calc(var(--nav-h) + var(--s6) + env(safe-area-inset-bottom)); }
 body.phone.with-nav .toast-stack { bottom: calc(var(--nav-h) + 12px + env(safe-area-inset-bottom)); }
 
+/* El botón que busca lo nuevo: con su nombre si hay lugar */
+.theme-btn.update { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; padding: 0 14px; border-radius: var(--radius-round); font: 600 14px/1 var(--font); }
+body.phone .theme-btn.update { width: 44px; padding: 0; }
+body.phone .update span { display: none; }
+.update.is-busy { pointer-events: none; }
+.update.is-busy .icon { animation: spin 1s linear infinite; }
+
 /* ---------------- Supermercado ---------------- */
 .back { margin: 0 0 var(--s2) calc(-1 * var(--s2)); }
 .home { position: relative; }

@@ -5,25 +5,62 @@
 
 const PLANILLA = 'PEGAR_ACA_EL_ID_DE_LA_PLANILLA';
 
-const DIAS = 15; // cuánto para atrás mira en cada pasada
+const DIAS = 15; // cuánto para atrás mira la primera vez
 const LARGO = 6000; // caracteres de texto que guarda por email
 
-/** Ejecutar una sola vez, a mano: pide los permisos, deja el temporizador y hace la primera pasada. */
+/** Ejecutar una vez, a mano: pide los permisos y hace la primera revisión. Después solo revisa cuando lo pide la app. */
 function instalar() {
+  // Las versiones anteriores dejaban un temporizador.
   ScriptApp.getProjectTriggers().forEach((trigger) => ScriptApp.deleteTrigger(trigger));
-  ScriptApp.newTrigger('revisar').timeBased().everyHours(1).create();
-  revisar();
+  console.log(`${revisar()} emails nuevos`);
 }
 
-/** La corre el temporizador, una vez por hora. */
+/** Al abrir la dirección de la implementación: se la pasa a la app, por la planilla. No muestra ningún dato. */
+function doGet() {
+  try {
+    const propiedades = PropertiesService.getScriptProperties();
+    const clave = propiedades.getProperty('clave') || Utilities.getUuid() + Utilities.getUuid();
+    propiedades.setProperty('clave', clave);
+    const planilla = SpreadsheetApp.openById(PLANILLA);
+    const hoja = planilla.getSheetByName('Conexión') || planilla.insertSheet('Conexión');
+    hoja.getRange(1, 1, 3, 2).setValues([['Dato', 'Valor'], ['Dirección', ScriptApp.getService().getUrl()], ['Clave', clave]]);
+    return ContentService.createTextOutput('Listo: ya podés usar el botón Actualizar de la app.');
+  } catch (error) {
+    return ContentService.createTextOutput(`Falta algo: ${error.message}`);
+  }
+}
+
+/** La llama el botón «Actualizar» de la app, con la clave que quedó en la planilla. */
+function doPost(pedido) {
+  const responder = (datos) => ContentService.createTextOutput(JSON.stringify(datos)).setMimeType(ContentService.MimeType.JSON);
+  try {
+    const clave = PropertiesService.getScriptProperties().getProperty('clave');
+    if (!clave || JSON.parse(pedido.postData.contents).clave !== clave) return responder({ error: 'La clave no coincide. Volvé a abrir la dirección del script.' });
+    return responder({ nuevos: revisar() });
+  } catch (error) {
+    return responder({ error: error.message });
+  }
+}
+
+/** Copia los emails que llegaron desde la última vez. Devuelve cuántos. */
 function revisar() {
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(1000)) return; // ya hay otra pasada en curso
+  if (!lock.tryLock(30000)) throw new Error('Ya hay otra revisión en curso. Probá en un minuto.');
   try {
     const hoja = SpreadsheetApp.openById(PLANILLA).getSheetByName('Correo');
     if (!hoja) throw new Error('La planilla no tiene la hoja «Correo». Abrí la sección Gastos de la app y volvé a probar.');
     const conocidos = new Set(hoja.getRange(1, 1, hoja.getLastRow(), 1).getValues().map(([id]) => String(id).replace(/^'/, '')));
-    const filas = GmailApp.search(`newer_than:${DIAS}d`, 0, 200)
+    // Se mira desde tres días antes de la última vez, por si algo había quedado sin bajar.
+    const propiedades = PropertiesService.getScriptProperties();
+    const ahora = Date.now();
+    const ultima = Number(propiedades.getProperty('ultima'));
+    const desde = Math.floor((ultima ? ultima - 3 * 86400000 : ahora - DIAS * 86400000) / 1000);
+    const hilos = [];
+    for (let tanda; !tanda || tanda.length === 100;) {
+      tanda = GmailApp.search(`after:${desde}`, hilos.length, 100);
+      hilos.push(...tanda);
+    }
+    const filas = hilos
       .flatMap((hilo) => hilo.getMessages())
       .filter((mensaje) => !conocidos.has(mensaje.getId()))
       .sort((a, b) => a.getDate() - b.getDate())
@@ -35,7 +72,8 @@ function revisar() {
         mensaje.getFrom(), mensaje.getSubject(), copia, '',
       ].map(comoTexto));
     if (filas.length) hoja.getRange(hoja.getLastRow() + 1, 1, filas.length, filas[0].length).setValues(filas);
-    console.log(`${filas.length} emails nuevos`);
+    propiedades.setProperty('ultima', String(ahora));
+    return filas.length;
   } finally {
     lock.releaseLock();
   }
@@ -56,7 +94,7 @@ function contenido(mensaje) {
       console.warn(`No se pudo bajar un ticket: ${error.message}`);
     }
   }
-  // Durante dos días se vuelve a probar en cada pasada; después se avisa en la app.
+  // Durante dos días se vuelve a probar cada vez; después se avisa en la app.
   return Date.now() - mensaje.getDate().getTime() < 2 * 86400000 ? null : 'No se pudo bajar el ticket.';
 }
 
