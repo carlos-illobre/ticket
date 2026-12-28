@@ -838,9 +838,15 @@ function showProblem(message) {
 
 /* ---------- Modo, colores y tamaño ---------- */
 
-const showTheme = () => $('theme').setAttribute('aria-pressed', String(window.MockTheme.get() === 'dark'));
+const showTheme = () => {
+  $('theme').setAttribute('aria-pressed', String(window.MockTheme.get() === 'dark'));
+  // La barra del celular, del mismo color que la página cuando se usa como aplicación.
+  const background = getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
+  if (background) document.querySelector('meta[name=theme-color]').content = background;
+};
 $('theme').addEventListener('click', () => window.MockTheme.toggle());
 document.addEventListener('themechange', showTheme);
+document.addEventListener('palettechange', showTheme);
 showTheme();
 window.MockPalette.mount($('palettes'));
 

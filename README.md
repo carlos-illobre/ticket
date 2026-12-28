@@ -11,6 +11,10 @@ App web que lee la foto de un ticket de supermercado con Gemini, lo guarda en un
 3. Sacá una foto del ticket o elegí una imagen. Si es largo, usá varias fotos de arriba hacia abajo.
 4. Tocá **Leer ticket**.
 
+### Instalarla en el celular
+
+En Android, con Chrome: menú **⋮ → Agregar a la pantalla principal → Instalar**. En iPhone, con Safari: **Compartir → Agregar a inicio**. Necesita conexión: siempre abre la última versión.
+
 ## Cómo funciona
 
 - Es HTML, CSS y JavaScript estático: sin servidor, dependencias ni compilación.
