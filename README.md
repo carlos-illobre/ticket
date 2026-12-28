@@ -29,7 +29,7 @@ En Android, con Chrome: menú **⋮ → Agregar a la pantalla principal → Inst
 - El ticket digital de Carrefour se puede cargar solo desde el email: [cómo](docs/facturas-por-email.md#tickets-de-carrefour).
 - Todo ticket nuevo y todo gasto que se marca como pagado piden el medio de pago. En los tickets queda en la columna `Pago`.
 - El permiso que se pide (`drive.file`) alcanza solo a los archivos que creó la app, no al resto del Drive.
-- Las fotos no se guardan: se descartan al guardar el ticket.
+- Las fotos no se guardan: quedan en memoria hasta pasar a otro ticket. En el celular se pueden compartir a otra aplicación, por ejemplo para revisar la lectura.
 
 ## Instalación
 

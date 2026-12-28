@@ -22,7 +22,7 @@ import { mismatch, ticketCards } from './ticket-view.js';
 const KEY_STORAGE = 'ticket.gemini-api-key';
 const MAX_SIDE = 3072; // px; suficiente para letra chica sin subir fotos enormes
 
-let photos = []; // { blob, url }; solo en memoria, se descartan al guardar el ticket
+let photos = []; // { blob, url }; solo en memoria, nunca se guardan
 let busy = false;
 let startNew = false; // la próxima foto es de otro ticket
 let inside = false; // sin entrar con Google no se muestra nada
@@ -204,9 +204,35 @@ function showPhotos() {
   const some = photos.length > 0;
   $('intro').hidden = some;
   $('read').hidden = !some;
+  $('share-photos').hidden = !canShare(photos.map(({ blob }) => blob));
   $('camera-button').classList.toggle('btn-primary', !some);
   $('camera-button').classList.toggle('btn-soft', some);
   $('camera-button').parentElement.classList.toggle('compact', some);
+}
+
+/* ---------- Compartir las fotos, solo en el celular ---------- */
+
+const toFiles = (blobs) => blobs.map((blob, index) => new File([blob], blobs.length > 1 ? `ticket-${index + 1}.jpg` : 'ticket.jpg', { type: 'image/jpeg' }));
+const canShare = (blobs) => blobs.length > 0 && Boolean(navigator.canShare?.({ files: toFiles(blobs) }));
+
+/** Abre el menú de compartir del celular. `text` acompaña a las fotos en las aplicaciones que lo aceptan. */
+async function sharePhotos(blobs, text) {
+  const content = { files: toFiles(blobs), ...(text && { text }) };
+  try {
+    await navigator.share(text && !navigator.canShare(content) ? { files: content.files } : content);
+  } catch (error) {
+    if (error.name !== 'AbortError') showProblem('El celular no dejó compartir la foto. Probá otra vez.'); // AbortError: se cerró el menú
+  }
+}
+$('share-photos').addEventListener('click', () => sharePhotos(photos.map(({ blob }) => blob)));
+
+/** Lo que leyó la app, para comparar con la foto. */
+function readingText({ comercio, fecha_iso: date, total, articulos = [], descuentos = [] }) {
+  const amount = (value) => (isEmpty(value) ? '?' : money.format(value));
+  return ['Foto de un ticket de supermercado y lo que leyó mi app. ¿Hay algún error?', '',
+    [comercio ?? 'Sin comercio', date ?? 'sin fecha', `total ${amount(total)}`].join(', '),
+    ...articulos.map((item) => `- ${item.descripcion ?? item.producto ?? '?'} (${item.producto ?? 'sin nombre'}): ${item.cantidad ?? '?'} x ${amount(item.precio_unitario)} = ${amount(item.importe)}`),
+    ...descuentos.map(({ descripcion, importe }) => `- Descuento ${descripcion ?? ''}: ${amount(importe)}`)].join('\n');
 }
 
 function dropPhotos() {
@@ -242,9 +268,11 @@ $('read').addEventListener('click', async () => {
     if (google.email() && !google.signedIn()) await Promise.race([connect(), new Promise((resolve) => { setTimeout(resolve, 8000); })]);
     const known = store.data
       ? { products: knownNames(store.data.items, 'producto', 400), stores: knownNames(store.data.tickets, 'comercio', 50) } : {};
-    const ticket = await readTicket(photos.map(({ blob }) => blob), apiKey, known);
+    const blobs = photos.map(({ blob }) => blob);
+    const ticket = await readTicket(blobs, apiKey, known);
     if (!ticketCards(ticket, []).length) throw new Error('No se pudo leer ningún dato. Probá con una foto más nítida.');
-    scan = { ticket, id: null, notice: null };
+    // Las fotos siguen a mano, para compartirlas, hasta pasar a otro ticket. No se guardan.
+    scan = { ticket, id: null, notice: null, blobs };
     window.scrollTo(0, 0);
     saveScan();
   } catch (error) {
@@ -430,7 +458,10 @@ function showScan() {
     ? button('Borrar', 'trash-2', 'btn-danger', () => deleteTicket(scan.id, scan.ticket))
     : button('Fotos', 'images', 'btn-soft', () => { scan = null; showScan(); });
   first.disabled = Boolean(scan.saving);
-  $('result').replaceChildren(...[scan.notice, ...ticketCards(scan.ticket, [first, other])].filter(Boolean));
+  const { blobs = [], ticket } = scan;
+  const share = canShare(blobs) && button('Compartir foto y lectura', 'share-2', 'btn-soft block only-phone', () => sharePhotos(blobs, readingText(ticket)));
+  const [summary, ...cards] = ticketCards(scan.ticket, [first, other]);
+  $('result').replaceChildren(...[scan.notice, summary, share, ...cards].filter(Boolean));
 }
 
 function newTicket() {
