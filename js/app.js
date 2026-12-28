@@ -14,6 +14,7 @@ import { renderJournal } from './journal-view.js';
 import * as investments from './investments.js';
 import { grid, guessMethod, ticketMethods } from './expense-math.js';
 import { hyperliquid, loadQuotes, pastPrices } from './quotes.js';
+import { dropRepeatedDiscounts, likelyQuantity, withQuantity } from './reading.js';
 import * as settings from './settings.js';
 import * as store from './store.js';
 import { renderProduct, renderSummary, selectMonth } from './summary-view.js';
@@ -269,7 +270,7 @@ $('read').addEventListener('click', async () => {
     const known = store.data
       ? { products: knownNames(store.data.items, 'producto', 400), stores: knownNames(store.data.tickets, 'comercio', 50) } : {};
     const blobs = photos.map(({ blob }) => blob);
-    const ticket = await readTicket(blobs, apiKey, known);
+    const ticket = dropRepeatedDiscounts(await readTicket(blobs, apiKey, known));
     if (!ticketCards(ticket, []).length) throw new Error('No se pudo leer ningún dato. Probá con una foto más nítida.');
     // Las fotos siguen a mano, para compartirlas, hasta pasar a otro ticket. No se guardan.
     scan = { ticket, id: null, notice: null, blobs };
@@ -295,7 +296,14 @@ async function saveScan({ checked = false, replace = null } = {}) {
   const problem = checked ? null : mismatch(ticket);
   if (!google.signedIn()) return say('info', 'cloud-upload', 'Volvé a entrar con Google para guardarlo', small('Entrar', connect));
   if (!ticket.fecha_iso) return say('urgent', 'calendar', 'No se leyó la fecha. ¿De qué día es?', dateForm(ticket, { checked }));
-  if (problem) return say('urgent', 'triangle-alert', problem, small('Guardar igual', () => saveScan({ checked: true })));
+  if (problem) {
+    const keep = small('Guardar igual', () => saveScan({ checked: true }));
+    const fix = likelyQuantity(ticket);
+    if (!fix) return say('urgent', 'triangle-alert', problem, keep);
+    const item = ticket.articulos[fix.index];
+    return say('urgent', 'triangle-alert', `Leí ${item.cantidad} de «${item.descripcion ?? item.producto}», pero el total cierra justo si es ${fix.cantidad}. ¿Qué dice el ticket?`,
+      small(`Es ${fix.cantidad}`, () => { current.ticket = withQuantity(ticket, fix); saveScan(); }), small(`Son ${item.cantidad}`, () => saveScan({ checked: true })));
+  }
 
   // Si ya estaba guardado, primero se pregunta por eso.
   const repeated = !replace && store.data && store.findDuplicate(store.data.tickets, ticket);

@@ -8,11 +8,12 @@ Transcribí TODO su contenido al esquema indicado.
 - Si dos fotos se superponen, no repitas los renglones que aparecen en ambas. Si un producto figura varias veces en el ticket, conservá cada renglón.
 - Copiá los textos tal como están impresos. No inventes ni completes nada: si un dato no figura o no se lee, usá null.
 - Los números van como número JSON. Deducí del ticket qué separador es el decimal: "1.234,56" es 1234.56.
-- articulos: un elemento por producto, en el orden del ticket. Si no se indica cantidad, es 1. "importe" es el total del renglón antes de descuentos impresos aparte.
+- articulos: un elemento por producto, en el orden del ticket. Si no se indica cantidad, es 1. "1(1) x 1000,00" es cantidad 1. Una promoción como "2x1" es un descuento, no la cantidad: el importe impreso en el renglón manda. "importe" es el total del renglón antes de descuentos impresos aparte.
 - producto: nombre genérico para reconocer el mismo producto en cualquier comercio, sin abreviaturas: qué es, marca y tamaño si figuran. Ejemplo: "LECH ENT LSRNSM 1L" es "Leche entera La Serenísima 1 L". No agregues datos que no se deduzcan del renglón.
 - categoria: el rubro del producto.
 - fecha_iso: la fecha de la compra como AAAA-MM-DD. En los tickets argentinos el día va antes que el mes.
-- descuentos: bonificaciones, promociones y ofertas, con importe negativo.
+- descuentos: bonificaciones, promociones y ofertas, con importe negativo. Muchos tickets los imprimen debajo de cada producto y los repiten, sumados, en un resumen al final ("DESCUENTOS", "SU AHORRO"): cargá solo los de cada producto y no el resumen. Usá el resumen únicamente si no figuran junto a los productos.
+- Antes de responder, comprobá que la suma de los importes menos los descuentos dé el total, y que las unidades coincidan con "Cantidad unidades" si figura. Si no da, volvé a mirar los renglones; nunca cambies un número para que cierre.
 - impuestos: cada impuesto detallado, aunque esté incluido en el precio.
 - pagos: cada medio de pago, y el vuelto si figura.
 - otros: todo lo que no entre en los demás campos (cajero, caja, CAE, puntos, leyendas, etc.), un elemento por dato.
