@@ -17,6 +17,7 @@ import { hyperliquid, loadQuotes, pastPrices } from './quotes.js';
 import { dropRepeatedDiscounts, likelyQuantity, withQuantity } from './reading.js';
 import * as settings from './settings.js';
 import * as store from './store.js';
+import { checkVersion } from './version.js';
 import { renderProduct, renderSummary, selectMonth } from './summary-view.js';
 import { mismatch, ticketCards } from './ticket-view.js';
 
@@ -647,6 +648,7 @@ $('update').addEventListener('click', async () => {
   const control = $('update');
   if (control.classList.contains('is-busy')) return;
   control.classList.add('is-busy');
+  checkVersion();
   let problem = '';
   try {
     await ensure();

@@ -13,7 +13,7 @@ App web que lee la foto de un ticket de supermercado con Gemini, lo guarda en un
 
 ### Instalarla en el celular
 
-En Android, con Chrome: menú **⋮ → Agregar a la pantalla principal → Instalar**. En iPhone, con Safari: **Compartir → Agregar a inicio**. Necesita conexión: siempre abre la última versión.
+En Android, con Chrome: menú **⋮ → Agregar a la pantalla principal → Instalar**. En iPhone, con Safari: **Compartir → Agregar a inicio**. Necesita conexión. Cuando se publica una versión nueva, la app avisa y se recarga con un toque.
 
 ## Cómo funciona
 

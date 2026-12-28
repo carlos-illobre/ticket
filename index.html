@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- La tarea, en una línea: sacarle una foto a un ticket, guardarlo y ver en qué se va la plata. -->
   <!-- La página solo puede conectarse con las API de Google (Gemini, Drive y Sheets): protege la API key y la cuenta. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; font-src 'self'; manifest-src 'self'; img-src 'self' blob: data:; frame-src https://accounts.google.com/gsi/; connect-src https://script.google.com https://script.googleusercontent.com https://dolarapi.com https://api.argentinadatos.com https://data912.com https://data-api.binance.vision https://api.hyperliquid.xyz https://generativelanguage.googleapis.com https://accounts.google.com/gsi/ https://www.googleapis.com https://sheets.googleapis.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; font-src 'self'; manifest-src 'self'; img-src 'self' blob: data:; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://dolarapi.com https://api.argentinadatos.com https://data912.com https://data-api.binance.vision https://api.hyperliquid.xyz https://generativelanguage.googleapis.com https://accounts.google.com/gsi/ https://www.googleapis.com https://sheets.googleapis.com; base-uri 'none'; form-action 'none'">
   <title>Lector de tickets</title>
   <link rel="icon" href="img/app-192.png" type="image/png">
   <link rel="apple-touch-icon" href="img/app-apple-180.png">
@@ -35,6 +35,7 @@
   </header>
 
   <main>
+    <div id="new-version" class="notice info" role="status" hidden><i class="icon" data-icon="sparkles"></i><span class="grow">Hay una versión nueva de la app</span><button id="new-version-button" type="button" class="btn sm">Usarla</button></div>
     <div id="login" class="login" hidden>
       <section class="scene">
         <h2>Sabé en qué se va la plata del súper</h2>

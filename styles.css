@@ -98,6 +98,9 @@ body.phone.with-nav main { padding-bottom: calc(var(--nav-h) + var(--s6) + env(s
 body.phone.with-nav .toast-stack { bottom: calc(var(--nav-h) + 12px + env(safe-area-inset-bottom)); }
 
 body:not(.phone) .only-phone { display: none; }
+#new-version { margin-bottom: var(--s4); }
+/* Mientras se carga un ticket no molesta: recargar lo perdería */
+main:has(> #escanear:not([hidden])) > #new-version { display: none; }
 #share-photos { margin-top: var(--s2); }
 
 /* El botón que busca lo nuevo: con su nombre si hay lugar */
